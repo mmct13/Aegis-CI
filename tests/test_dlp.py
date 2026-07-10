@@ -4,7 +4,7 @@ from scripts.dlp_check import luhn_check
 class TestDLP:
     def test_luhn_check_valid(self):
         # Valid test cases (Test numbers from online generators)
-        assert luhn_check("453201511283036") == True
+        assert luhn_check("453201511283034") == True
         assert luhn_check("49927398716") == True
     
     def test_luhn_check_invalid(self):
