@@ -12,7 +12,8 @@ dependencies = [
     "fpdf2>=2.7.0",
     "pre-commit>=3.0.0",
     "safety>=2.3.0",
-    "gitleaks>=3.0.0"  # Note: gitleaks is often a binary, but keeping it here for visibility if wrapper exists or strictly as ref
+    "PyYAML>=6.0",
+    "semgrep>=1.0.0"
 ]
 
 [build-system]

@@ -22,15 +22,25 @@ Built for high-security environments (Banking/Finance), it ensures **Continuous 
 
 ### 🚀 Key Features
 
-*   **💳 Banking DLP (Data Loss Prevention)**: 
-    *   Algorithmic detection (Luhn) of Credit Card Numbers (PAN).
+*   **🧠 Static Application Security Testing (SAST)**:
+    *   Powered by `semgrep`.
+    *   Detects logical vulnerabilities (SQLi, XSS, insecure deserialization) across Python, Angular/TS, and .NET/C#.
+*   **🔒 Multi-Domain DLP (Data Loss Prevention)**: 
+    *   Banking: Algorithmic detection of Credit Card Numbers (PAN) and IBAN.
+    *   Privacy/GDPR: Emails, Phone numbers, IP addresses.
+    *   Healthcare/HIPAA: SSN detection.
     *   Blocks commits containing sensitive data in any file format.
 *   **👮 Compliance Gatekeeper**:
-    *   **SCA**: Dependency scanning (`safety`) against known CVEs.
+    *   **Python**: Dependency scanning (`safety`) against known CVEs.
+    *   **Node/Angular**: Dependency scanning (`npm audit`).
+    *   **.NET**: Dependency scanning (`dotnet list package --vulnerable`).
+    *   **Domain Rules**: Validates presence of mandatory files (e.g. PRIVACY.md for GDPR).
     *   **Zero-Trust**: Blocks deployments with critical vulnerabilities.
-*   **📊 Executive Reporting (BSIC Standard)**:
+*   **📊 Executive & Developer Reporting**:
     *   Generates professional PDF security certificates.
-    *   **BSIC Branded**: Official colors and logo integration for board-level reporting.
+    *   **Stunning HTML Dashboards**: Modern, interactive HTML reports with glassmorphism and animations.
+    *   **SARIF Export**: Native `aegis_sast.sarif` generation for CI/CD integrations (e.g. GitHub Code Scanning).
+    *   **Customizable Branding**: Configurable colors and company name via `aegis.yaml`.
 *   **🔒 Standard Hygiene**:
     *   Secret detection (API Keys, Tokens) via `gitleaks`.
     *   Code quality & linting enforcement.
@@ -40,6 +50,22 @@ Built for high-security environments (Banking/Finance), it ensures **Continuous 
 ### Prerequisites
 *   Python 3.8+
 *   Git
+
+### Configuration (aegis.yaml)
+
+Aegis-CI supports a multi-domain configuration. Create an `aegis.yaml` file in the root of your repository:
+
+```yaml
+company_name: "BNETD"
+domains:
+  - banking
+  - gdpr
+colors:
+  primary: [0, 102, 51]      # Example BNETD Green
+  secondary: [0, 51, 25]
+  background: [245, 250, 245]
+  text: [30, 30, 30]
+```
 
 ### Quick Start (For Developers)
 
@@ -81,4 +107,4 @@ To use Aegis-CI in **your** project (as a security layer), please refer to the [
 We welcome contributions! Please see `CONTRIBUTING.md` (coming soon) for details.
 
 ---
-*Built with ❤️ for Secure Banking.*
+*Built with ❤️ for Secure Development.*
