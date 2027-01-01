@@ -55,10 +55,12 @@ export function decode(buffer: Buffer): string | null {
   return buffer.toString('utf8');
 }
 
-export async function collectFiles(root: string, exclude: string[]): Promise<FileSet> {
+/** `only` : liste déjà connue, pour une copie faite à partir d'un commit. */
+export async function collectFiles(root: string, exclude: string[], only?: string[]): Promise<FileSet> {
   const set: FileSet = { files: [], skipped: [], isGit: false, binary: 0, tooLarge: [], unreadable: [], excluded: 0, warnings: [] };
   let paths: string[] = [];
-  try {
+  if (only) paths = [...only];
+  else try {
     await git(root, ['rev-parse', '--is-inside-work-tree']);
     set.isGit = true;
   } catch (e) {
@@ -68,7 +70,7 @@ export async function collectFiles(root: string, exclude: string[]): Promise<Fil
     const list = async (...args: string[]) => (await git(root, ['ls-files', '-z', ...args])).split('\0').filter(Boolean);
     paths = [...new Set(await list('--cached', '--others', '--exclude-standard'))];
     set.skipped = ['.git/', ...await list('--others', '--ignored', '--exclude-standard', '--directory')];
-  } else {
+  } else if (!only) {
     await walk(root, '', paths, set.skipped, set.unreadable);
   }
 

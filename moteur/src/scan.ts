@@ -17,6 +17,8 @@ export interface ScanOptions {
   history?: boolean;
   /** Données à ne pas chercher, en plus de celles désactivées dans aegis.yaml. */
   without?: DataKind[];
+  /** Seuls fichiers à lire, tous enregistrés dans Git. Sert à vérifier un commit. */
+  only?: string[];
   /** Arrête l'analyse et les outils en cours. */
   signal?: AbortSignal;
   onProgress?: (step: 'fichiers' | CheckId) => void;
@@ -136,15 +138,15 @@ async function analyse(folder: string, options: ScanOptions): Promise<ScanResult
   const checkStop = (): void => { if (options.signal?.aborted) throw new AegisError('Analyse arrêtée.'); };
   const step = (name: 'fichiers' | CheckId): void => { checkStop(); options.onProgress?.(name); };
   step('fichiers');
-  const set = await collectFiles(root, config.exclude);
+  const set = await collectFiles(root, config.exclude, options.only);
   warnings.push(...set.warnings);
   // Une analyse qui n'a rien lu ne doit jamais passer pour un succès.
-  if (!set.files.length) throw new AegisError(`Aucun fichier à analyser dans ${root}`);
-  const tracked = set.isGit ? new Set((await git(root, ['ls-files', '-z', '--cached'])).split('\0')) : null;
+  if (!set.files.length && !options.only) throw new AegisError(`Aucun fichier à analyser dans ${root}`);
+  const tracked = set.isGit ? new Set((await git(root, ['ls-files', '-z', '--cached'])).split('\0')) : options.only ? new Set(options.only) : null;
 
   const raw: RawFinding[] = [];
   const problems: Record<CheckId, string[]> = { secrets: [], donnees: [], dependances: [], code: [], docker: [] };
-  const absent = new Set<CheckId>();
+  const absent = new Set<CheckId>(), failed = new Set<CheckId>();
   if (options.history && !set.isGit) warnings.push('Ce dossier n\'est pas un dépôt Git : il n\'y a pas d\'historique à analyser.');
   if (existsSync(join(root, '.gitleaksignore'))) warnings.push('Le fichier .gitleaksignore de ce projet peut masquer certains secrets.');
 
@@ -157,10 +159,12 @@ async function analyse(folder: string, options: ScanOptions): Promise<ScanResult
       problems[id].push(...output.problems);
       warnings.push(...output.notes ?? []);
       if (!output.concerned) absent.add(id);
+      if (output.failed) failed.add(id);
     } catch (e) {
       checkStop();
       if (!(e instanceof AegisError)) throw e;
       problems[id].push(e.message);
+      failed.add(id);
     }
   };
   await attempt('secrets', needs('gitleaks', async () => ({ findings: await scanGitleaks(root, set, options.history ?? false), problems: [], concerned: true })));
@@ -189,7 +193,7 @@ async function analyse(folder: string, options: ScanOptions): Promise<ScanResult
   const checks = ([['secrets', 'Secrets'], ['donnees', 'Données sensibles'], ['dependances', 'Dépendances'], ['code', 'Code'], ['docker', 'Docker']] as const).map(([id, name]): CheckResult => {
     const count = findings.filter((f) => f.check === id).length;
     const reason = problems[id].join(', ');
-    return { id, name, count, state: reason ? 'non-verifie' : count ? 'problemes' : absent.has(id) ? 'non-concerne' : 'rien-trouve', ...(reason && { reason }) };
+    return { id, name, count, state: reason ? 'non-verifie' : count ? 'problemes' : absent.has(id) ? 'non-concerne' : 'rien-trouve', ...(reason && { reason }), ...(failed.has(id) && { failed: true }) };
   });
   return {
     version: 1, project: basename(root), root, date: new Date().toISOString(), durationMs: Date.now() - begin,

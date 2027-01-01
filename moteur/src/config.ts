@@ -18,9 +18,9 @@ const KNOWN = ['seuil', 'donnees', 'exclure', 'ignorer'];
 const isMap = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Lit aegis.yaml. Une erreur de configuration arrête l'analyse, pour ne jamais désactiver une règle par accident. */
-export function loadConfig(root: string): Config {
+export function loadConfig(root: string, threshold: Severity = 'urgent'): Config {
   const config: Config = {
-    threshold: 'urgent',
+    threshold,
     data: { cartes: true, iban: true, telephones: true, emails: true },
     exclude: [],
     ignore: [],

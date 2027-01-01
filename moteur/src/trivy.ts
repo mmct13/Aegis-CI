@@ -21,6 +21,7 @@ const MANIFESTS: [RegExp, string[], (text: string) => boolean][] = [
   [/\.csproj$/, ['packages.lock.json'], (t) => t.includes('<PackageReference')],
   [/^(?:pom\.xml|build\.gradle(?:\.kts)?)$/, ['gradle.lockfile'], () => true],
 ];
+export const isDependencyFile = (path: string): boolean => LOCKS.includes(base(path)) || MANIFESTS.some(([name]) => name.test(base(path)));
 const MAX_LIST_AGE_DAYS = 30;
 
 const base = (path: string): string => posix.basename(path);
@@ -88,7 +89,7 @@ export async function scanDependencies(set: FileSet): Promise<CheckOutput> {
   if (!locks.length) return { findings: [], problems, concerned, notes };
 
   const date = vulnerabilityListDate();
-  if (!date) return { findings: [], problems: [...problems, 'la liste des failles n\'est pas installée'], concerned, notes };
+  if (!date) return { findings: [], problems: [...problems, 'la liste des failles n\'est pas installée'], concerned, notes, failed: true };
   const days = Math.floor((Date.now() - date.getTime()) / 86_400_000);
   if (days > MAX_LIST_AGE_DAYS) problems.push(`la liste des failles a ${days} jours`);
   else if (days > 7) notes.push(`La liste des failles a ${days} jours. Pour la mettre à jour : aegis outils actualiser.`);
@@ -152,7 +153,7 @@ export async function scanDocker(set: FileSet, hasTrivy: boolean): Promise<Check
     if (problem) output.problems.push(problem);
   }
   if (!dockerfiles.length) return output;
-  if (!hasTrivy) { output.problems.push('Trivy n\'est pas installé'); return output; }
+  if (!hasTrivy) { output.problems.push('Trivy n\'est pas installé'); output.failed = true; return output; }
   const results = await trivy(dockerfiles, ['--scanners', 'misconfig', '--misconfig-scanners', 'dockerfile']);
   const seen = new Set(results.map((r) => String(r.Target).replaceAll('\\', '/')));
   const missing = dockerfiles.filter((f) => !seen.has(f.path));

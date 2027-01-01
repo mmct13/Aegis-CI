@@ -15,7 +15,7 @@ const OTHER_LANGUAGES: [RegExp, string][] = [
 ];
 
 interface RuleInfo { titre: string; pourquoi: string; corriger: string[]; gravite: Severity }
-export interface CheckOutput { findings: RawFinding[]; problems: string[]; concerned: boolean; /** À savoir, sans rendre l'analyse incomplète. */ notes?: string[] }
+export interface CheckOutput { findings: RawFinding[]; problems: string[]; concerned: boolean; /** À savoir, sans rendre l'analyse incomplète. */ notes?: string[]; /** Un outil nécessaire manque. */ failed?: boolean }
 
 /** Lit les règles : nos explications d'un côté, de l'autre ce qu'Opengrep doit recevoir. */
 export async function loadRules(): Promise<{ info: Map<string, RuleInfo>; rules: object[] }> {

@@ -34,6 +34,18 @@ Limites connues : les bibliothèques qui servent seulement au développement ne 
 
 Les numéros de téléphone sans indicatif (`07 08 …`) ne sont pas signalés, car ils ressemblent trop à d'autres nombres. Les e-mails ne le sont qu'à partir de trois dans un fichier. Les cartes de test et les IBAN d'exemple publics sont ignorés. Le contenu des fichiers binaires (Excel, PDF, archives) n'est pas lu.
 
+## Protéger les commits
+
+```bash
+npm run aegis -- proteger ../mon-projet            # ou la page Protection de l'application
+npm run aegis -- proteger ../mon-projet --retirer
+```
+
+- Seuls les problèmes **ajoutés** par le commit le bloquent, à partir du seuil choisi. Les anciens ne gênent pas.
+- C'est le contenu préparé avec `git add` qui est vérifié. Compte 2 à 3 secondes par commit.
+- Si Aegis tombe en panne, le commit passe et un message dit qu'il n'a **pas** été vérifié. `git commit --no-verify` saute aussi la vérification.
+- Un hook `pre-commit` déjà présent continue de tourner avant Aegis. Avec husky ou un autre gestionnaire, il faut ajouter la commande soi-même.
+
 ## Réglages : `aegis.yaml`, à la racine du projet analysé
 
 ```yaml
