@@ -55,6 +55,8 @@ export interface CheckResult {
   state: CheckState;
   count: number;
   reason?: string;
+  /** Vrai si la vérification n'a pas pu tourner du tout, faux s'il ne manque qu'une partie. */
+  failed?: boolean;
 }
 
 export interface ScanResult {

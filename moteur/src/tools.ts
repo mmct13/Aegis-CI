@@ -9,7 +9,9 @@ import { promisify } from 'node:util';
 import { AegisError } from './types.ts';
 
 const run = promisify(execFile);
-const home = (): string => process.env.AEGIS_HOME ?? join(homedir(), '.aegis');
+export const home = (): string => process.env.AEGIS_HOME ?? join(homedir(), '.aegis');
+/** Réglages choisis dans l'application, repris par la vérification des commits. */
+export const guardSettings = (): string => join(home(), 'garde', 'reglages.json');
 const downloads = (): string => join(home(), 'telechargements');
 
 export const TOOL_NAMES = ['gitleaks', 'trivy', 'opengrep'] as const;
