@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, readFileSync } from 'node:fs';
@@ -53,6 +54,16 @@ export const TOOLS: Record<ToolName, Tool> = {
 const toolFolder = (name: ToolName): string => join(home(), 'outils', `${name}-${TOOLS[name].version}`);
 export const toolPath = (name: ToolName): string => join(toolFolder(name), process.platform === 'win32' ? `${name}.exe` : name);
 export const isInstalled = (name: ToolName): boolean => existsSync(toolPath(name));
+
+const stopSignal = new AsyncLocalStorage<AbortSignal | undefined>();
+/** Tout outil lancé pendant `work` s'arrête avec ce signal. */
+export const withSignal = <T>(signal: AbortSignal | undefined, work: () => Promise<T>): Promise<T> => stopSignal.run(signal, work);
+
+export async function runTool(name: ToolName, args: string[], cwd: string, minutes = 0): Promise<string> {
+  const signal = stopSignal.getStore();
+  const { stdout } = await run(toolPath(name), args, { cwd, maxBuffer: 512 * 1024 * 1024, windowsHide: true, timeout: minutes * 60_000, ...(signal && { signal }) });
+  return stdout;
+}
 
 export type OnDownload = (received: number, total: number | undefined) => void;
 

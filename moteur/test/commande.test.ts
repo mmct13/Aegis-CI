@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
+import { loadConfig, setIgnored } from '../src/config.ts';
+import { scan } from '../src/scan.ts';
 import { isInstalled, TOOL_NAMES, vulnerabilityListDate } from '../src/tools.ts';
 import { VALUES } from './projet-piege.ts';
 
@@ -17,6 +19,25 @@ const project = (name: string, files: Record<string, string>): string => {
 };
 after(() => rmSync(temp, { recursive: true, force: true }));
 assert.ok(TOOL_NAMES.every(isInstalled) && vulnerabilityListDate(), 'Les outils sont nécessaires aux tests : npm run aegis outils installer');
+
+test('ignorer depuis l\'application garde le reste de aegis.yaml', () => {
+  const dir = project('reglages', { 'aegis.yaml': '# mes réglages\nseuil: mineur # exigeant\nexclure:\n  - docs/**\n' });
+  setIgnored(dir, '1234567890', 'donnée : inventée');
+  setIgnored(dir, '12345e6789', 'autre');
+  assert.deepEqual(loadConfig(dir).ignore, [{ id: '1234567890', reason: 'donnée : inventée' }, { id: '12345e6789', reason: 'autre' }]);
+  setIgnored(dir, '12345e6789');
+  setIgnored(dir, '1234567890');
+  assert.equal(readFileSync(join(dir, 'aegis.yaml'), 'utf8'), '# mes réglages\nseuil: mineur # exigeant\nexclure:\n  - docs/**\n');
+  const empty = project('sans-reglages', {});
+  setIgnored(empty, 'abcdef0123', 'test');
+  assert.equal(loadConfig(empty).ignore.length, 1);
+  setIgnored(empty, 'abcdef0123');
+  assert.equal(loadConfig(empty).ignore.length, 0);
+});
+test('une analyse arrêtée ne donne aucun résultat et ne laisse rien derrière elle', async () => {
+  const dir = project('arret', { 'a.js': 'eval(x)\n' }), stop = new AbortController();
+  await assert.rejects(scan(dir, { signal: stop.signal, onProgress: (step) => { if (step === 'code') setTimeout(() => stop.abort(), 50); } }), /Analyse arrêtée/);
+});
 
 describe('commande', { concurrency: 4 }, () => {
   test('ignorer un problème exige une raison, et survit à un déplacement de ligne', async () => {

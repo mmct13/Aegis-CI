@@ -1,6 +1,6 @@
 # Moteur d'Aegis
 
-Trouve ce qui est dangereux dans un projet et explique comment le corriger. Ton code reste sur ton ordinateur. L'interface graphique utilisera ce même moteur.
+Trouve ce qui est dangereux dans un projet et explique comment le corriger. Ton code reste sur ton ordinateur. L'application de bureau (dossier `application/`) utilise ce même moteur.
 
 Il faut Node.js 24 ou plus récent, et Git.
 

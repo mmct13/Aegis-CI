@@ -1,15 +1,12 @@
-import { execFile } from 'node:child_process';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import { parse } from 'yaml';
 import type { FileSet } from './files.ts';
 import { DEV_FILE } from './rules.ts';
 import { withCopy } from './temp.ts';
-import { toolPath } from './tools.ts';
+import { runTool } from './tools.ts';
 import { AegisError, type RawFinding, type Severity } from './types.ts';
 
-const run = promisify(execFile);
 const RULES = join(import.meta.dirname, '..', 'regles');
 const COVERED = /\.(?:[cm]?[jt]sx?|php|py)$/i;
 const MINIFIED = /\.min\.[cm]?js$|\.d\.ts$/i;
@@ -42,8 +39,7 @@ export async function scanCode(set: FileSet): Promise<CheckOutput> {
     const config = join(temp, 'regles.json');
     await writeFile(config, JSON.stringify({ rules }));
     try {
-      const { stdout } = await run(toolPath('opengrep'), ['scan', '--config', config, '--json', '--quiet', '--no-git-ignore', '--disable-nosem', '--timeout', '20', '--max-target-bytes', '5000000', '.'],
-        { cwd: folder, maxBuffer: 512 * 1024 * 1024, windowsHide: true, timeout: 15 * 60_000 });
+      const stdout = await runTool('opengrep', ['scan', '--config', config, '--json', '--quiet', '--no-git-ignore', '--disable-nosem', '--timeout', '20', '--max-target-bytes', '5000000', '.'], folder, 15);
       return JSON.parse(stdout) as { results: any[]; errors: any[]; paths: { scanned: string[] } };
     } catch (e) {
       throw new AegisError(`Opengrep n'a pas terminé son analyse (${String((e as { stderr?: string }).stderr || (e as Error).message).trim().split('\n')[0]!.slice(0, 200)})`);
