@@ -1,0 +1,5 @@
+# Réglages d'Aegis pour son propre dépôt.
+seuil: important
+exclure:
+  # Ces tests contiennent de faux mots de passe et de faux numéros, écrits exprès.
+  - moteur/test/*.test.ts
