@@ -1,0 +1,222 @@
+rules:
+  - id: py-injection-sql
+    languages: [python]
+    severity: ERROR
+    mode: taint
+    message: x
+    metadata:
+      gravite: urgent
+      titre: Une donnée reçue de l'extérieur est collée dans une requête SQL
+      pourquoi: En tapant du SQL dans ce champ, un visiteur peut lire, modifier ou effacer la base. C'est une injection SQL.
+      corriger:
+        - "N'assemble jamais la requête avec du texte reçu."
+        - "Passe la valeur à part : cur.execute('… where nom = %s', (nom,))."
+    pattern-sources: &sources-py
+      - pattern: request.args
+      - pattern: request.form
+      - pattern: request.values
+      - pattern: request.json
+      - pattern: request.get_json(...)
+      - pattern: request.cookies
+      - pattern: request.GET
+      - pattern: request.POST
+      - pattern: request.query_params
+      - pattern: request.data
+    pattern-sanitizers:
+      - pattern: int(...)
+      - pattern: float(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $C.execute($Q, ...)
+              - pattern: $C.executemany($Q, ...)
+              - pattern: $C.executescript($Q)
+              - pattern: $M.objects.raw($Q, ...)
+          - focus-metavariable: $Q
+
+  - id: py-sql-assemble
+    languages: [python]
+    severity: WARNING
+    message: x
+    metadata:
+      gravite: important
+      titre: Une requête SQL est assemblée avec une variable
+      pourquoi: Si la variable vient un jour de l'extérieur, c'est une injection SQL. Le code ne protège pas contre ce cas.
+      corriger:
+        - "Passe la valeur à part : cur.execute('… where nom = %s', (nom,))."
+    pattern-either:
+      - pattern: $C.execute(f"...{$X}...", ...)
+      - pattern: $C.execute("..." % $X, ...)
+      - pattern: $C.execute("..." + $X, ...)
+      - pattern: $C.execute("...".format(...), ...)
+
+  - id: py-commande
+    languages: [python]
+    severity: ERROR
+    mode: taint
+    message: x
+    metadata:
+      gravite: urgent
+      titre: Une donnée reçue de l'extérieur sert à lancer une commande
+      pourquoi: Un visiteur peut ajouter sa propre commande et prendre le contrôle du serveur.
+      corriger:
+        - "Utilise subprocess.run(['programme', valeur]) sans shell=True."
+    pattern-sources: *sources-py
+    pattern-sanitizers:
+      - pattern: shlex.quote(...)
+      - pattern: int(...)
+    pattern-sinks:
+      - pattern: os.system(...)
+      - pattern: os.popen(...)
+      - pattern: subprocess.$F(..., shell=True, ...)
+
+  - id: py-commande-assemblee
+    languages: [python]
+    severity: WARNING
+    message: x
+    metadata:
+      gravite: important
+      titre: Une commande est assemblée avec une variable
+      pourquoi: Un espace ou un symbole dans la variable change la commande. Si elle vient de l'extérieur, c'est une prise de contrôle.
+      corriger:
+        - "Utilise subprocess.run(['programme', valeur]) sans shell=True."
+    pattern-either:
+      - pattern: os.system(f"...{$X}...")
+      - pattern: os.system("..." + $X)
+      - pattern: os.system("..." % $X)
+      - pattern: subprocess.$F(f"...{$X}...", ..., shell=True, ...)
+      - pattern: subprocess.$F("..." + $X, ..., shell=True, ...)
+
+  - id: py-eval
+    languages: [python]
+    severity: WARNING
+    message: x
+    metadata:
+      gravite: important
+      titre: Du texte est exécuté comme du code
+      pourquoi: eval et exec exécutent tout ce qu'on leur donne. Une valeur modifiée par un visiteur devient du code.
+      corriger:
+        - "Pour lire des données, utilise json.loads ou ast.literal_eval."
+    pattern-either:
+      - patterns:
+          - pattern: eval($X, ...)
+          - pattern-not: eval("...", ...)
+      - patterns:
+          - pattern: exec($X, ...)
+          - pattern-not: exec("...", ...)
+
+  - id: py-pickle
+    languages: [python]
+    severity: WARNING
+    message: x
+    metadata:
+      gravite: important
+      titre: Un fichier de données peut exécuter du code à l'ouverture
+      pourquoi: Ces formats peuvent contenir des instructions. Un fichier piégé prend le contrôle du programme.
+      corriger:
+        - "Pour pickle : utilise JSON, sauf si tu as toi-même créé le fichier."
+        - "Pour YAML : utilise yaml.safe_load."
+    pattern-either:
+      - pattern: pickle.load(...)
+      - pattern: pickle.loads(...)
+      - patterns:
+          - pattern: yaml.load(...)
+          - pattern-not: yaml.load(..., Loader=yaml.SafeLoader)
+          - pattern-not: yaml.load(..., yaml.SafeLoader)
+          - pattern-not: yaml.load(..., Loader=SafeLoader)
+
+  - id: py-page-piegee
+    languages: [python]
+    severity: ERROR
+    mode: taint
+    message: x
+    metadata:
+      gravite: urgent
+      titre: Une donnée reçue de l'extérieur est lue comme un modèle de page
+      pourquoi: Un visiteur peut y écrire des instructions et prendre le contrôle du serveur.
+      corriger:
+        - "Écris le modèle dans un fichier et passe la valeur à part : render_template('page.html', nom=nom)."
+    pattern-sources: *sources-py
+    pattern-sinks:
+      - patterns:
+          - pattern: render_template_string($T, ...)
+          - focus-metavariable: $T
+
+  - id: py-chemin
+    languages: [python]
+    severity: ERROR
+    mode: taint
+    message: x
+    metadata:
+      gravite: urgent
+      titre: Une donnée reçue de l'extérieur choisit le fichier à ouvrir
+      pourquoi: Avec « ../ », un visiteur peut lire d'autres fichiers du serveur, comme .env.
+      corriger:
+        - "Nettoie le nom avec secure_filename(), de werkzeug."
+        - "Ou utilise send_from_directory(dossier, nom)."
+    pattern-sources: *sources-py
+    pattern-sanitizers:
+      - pattern: secure_filename(...)
+      - pattern: os.path.basename(...)
+      - pattern: int(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: open($P, ...)
+              - pattern: send_file($P, ...)
+              - pattern: os.remove($P)
+          - focus-metavariable: $P
+
+  - id: py-tls
+    languages: [python]
+    severity: WARNING
+    message: x
+    metadata:
+      gravite: important
+      titre: La vérification des certificats est désactivée
+      pourquoi: La connexion paraît chiffrée, mais n'importe qui sur le réseau peut se faire passer pour le serveur et tout lire.
+      corriger:
+        - "Retire verify=False."
+        - "Pour un certificat interne, indique son fichier : verify='certificat.pem'."
+    pattern: $R.$F(..., verify=False, ...)
+
+  - id: py-hachage
+    languages: [python]
+    severity: WARNING
+    message: x
+    metadata:
+      gravite: important
+      titre: Un mot de passe est protégé par une méthode dépassée
+      pourquoi: MD5 et SHA se calculent des milliards de fois par seconde. Si la base fuit, les mots de passe seront retrouvés.
+      corriger:
+        - "Utilise argon2, bcrypt ou generate_password_hash, de werkzeug."
+    patterns:
+      - pattern: hashlib.$H($P, ...)
+      - metavariable-regex: { metavariable: $H, regex: ^(md5|sha1|sha256|sha512)$ }
+      - metavariable-regex: { metavariable: $P, regex: (?i).*(password|passwd|motdepasse|mot_de_passe|mdp|passe).* }
+
+  - id: py-debug
+    languages: [python]
+    severity: WARNING
+    message: x
+    metadata:
+      gravite: important
+      titre: Le mode de mise au point est activé
+      pourquoi: En ligne, ce mode affiche le code en cas d'erreur et permet parfois d'exécuter des commandes sur le serveur.
+      corriger:
+        - "Retire debug=True et lis ce réglage depuis l'environnement."
+    pattern: $APP.run(..., debug=True, ...)
+
+  - id: py-hasard
+    languages: [python]
+    severity: WARNING
+    message: x
+    metadata:
+      gravite: important
+      titre: Un code secret est tiré avec un hasard prévisible
+      pourquoi: Le module random peut être deviné. Un jeton ou un mot de passe créé ainsi peut l'être aussi.
+      corriger:
+        - "Utilise secrets.token_urlsafe() ou secrets.randbelow()."
+    patterns:
+      - pattern: $V = <... random.$F(...) ...>
+      - metavariable-regex: { metavariable: $V, regex: (?i).*(token|jeton|secret|password|passe|otp|session).* }

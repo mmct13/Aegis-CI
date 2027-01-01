@@ -1,0 +1,346 @@
+rules:
+  - id: js-injection-sql
+    languages: [javascript, typescript]
+    severity: ERROR
+    mode: taint
+    message: x
+    metadata:
+      gravite: urgent
+      titre: Une donnée reçue de l'extérieur est collée dans une requête SQL
+      pourquoi: En tapant du SQL dans ce champ, un visiteur peut lire, modifier ou effacer la base. C'est une injection SQL.
+      corriger:
+        - "N'assemble jamais la requête avec du texte reçu."
+        - "Passe la valeur à part : db.query('… where nom = $1', [nom])."
+        - "Avec une requête de type sql`…`, écris la valeur directement dans ${…} sans .unsafe()."
+    pattern-sources: &sources-js
+      - pattern-either:
+          - pattern: req.query
+          - pattern: req.params
+          - pattern: req.body
+          - pattern: request.query
+          - pattern: request.params
+          - pattern: request.body
+          - pattern: ctx.query
+          - pattern: ctx.request.body
+          - pattern: await $R.json()
+          - pattern: $X.searchParams.get(...)
+          - pattern: searchParams.get(...)
+          - pattern: formData.get(...)
+          - pattern: location.hash
+          - pattern: location.search
+          - pattern: new URLSearchParams(...).get(...)
+          - pattern: $C.req.query(...)
+          - pattern: $C.req.param(...)
+          - pattern: await searchParams
+      # Actions serveur de Next.js : leurs paramètres viennent du navigateur.
+      - patterns:
+          - pattern-inside: |
+              "use server";
+              ...
+          - pattern-inside: export async function $F(..., $P, ...) { ... }
+          - focus-metavariable: $P
+    pattern-sanitizers:
+      - pattern: Number(...)
+      - pattern: parseInt(...)
+      - pattern: parseFloat(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.query($Q, ...)
+              - pattern: $DB.execute($Q, ...)
+              - pattern: $DB.unsafe($Q, ...)
+              - pattern: $DB.raw($Q, ...)
+              - pattern: $DB.$queryRawUnsafe($Q, ...)
+              - pattern: $DB.$executeRawUnsafe($Q, ...)
+          - focus-metavariable: $Q
+
+  - id: js-sql-assemble
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: x
+    metadata:
+      gravite: important
+      titre: Une requête SQL est assemblée avec une variable
+      pourquoi: Si la variable vient un jour de l'extérieur, c'est une injection SQL. Le code ne protège pas contre ce cas.
+      corriger:
+        - "Passe la valeur à part : db.query('… where nom = $1', [nom])."
+        - "Pour un nom de table ou de colonne, choisis-le dans une liste fixe écrite dans le code."
+    patterns:
+      - pattern-either:
+          - pattern: $DB.$F(`...${$X}...`, ...)
+          - pattern: $DB.$F("..." + $X, ...)
+          - pattern: $DB.$F("..." + $X + "...", ...)
+      - metavariable-regex: { metavariable: $F, regex: ^(query|execute|unsafe|\$queryRawUnsafe|\$executeRawUnsafe)$ }
+      - pattern-regex: (?i)\b(select\s|insert\s+into|update\s+\S+\s+set|delete\s+from|drop\s+|truncate\s)
+
+  - id: js-commande
+    languages: [javascript, typescript]
+    severity: ERROR
+    mode: taint
+    message: x
+    metadata:
+      gravite: urgent
+      titre: Une donnée reçue de l'extérieur sert à lancer une commande
+      pourquoi: Un visiteur peut ajouter sa propre commande et prendre le contrôle du serveur.
+      corriger:
+        - "Utilise execFile('programme', [valeur]) : la valeur n'est alors jamais lue comme une commande."
+        - "Vérifie aussi que la valeur fait partie de ce que tu attends."
+    pattern-sources: *sources-js
+    pattern-sinks:
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: exec($C, ...)
+                  - pattern: execSync($C, ...)
+                  - pattern: child_process.exec($C, ...)
+                  - pattern: child_process.execSync($C, ...)
+              - focus-metavariable: $C
+
+  - id: js-commande-assemblee
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: x
+    metadata:
+      gravite: important
+      titre: Une commande est assemblée avec une variable
+      pourquoi: Un espace ou un symbole dans la variable change la commande. Si elle vient de l'extérieur, c'est une prise de contrôle.
+      corriger:
+        - "Utilise execFile('programme', [valeur]) à la place de exec."
+    pattern-either:
+      - pattern: exec(`...${$X}...`, ...)
+      - pattern: execSync(`...${$X}...`, ...)
+      - pattern: child_process.exec(`...${$X}...`, ...)
+      - pattern: child_process.execSync(`...${$X}...`, ...)
+      - pattern: exec("..." + $X, ...)
+      - pattern: execSync("..." + $X, ...)
+
+  - id: js-eval
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: x
+    metadata:
+      gravite: important
+      titre: Du texte est exécuté comme du code
+      pourquoi: eval et new Function exécutent tout ce qu'on leur donne. Une valeur modifiée par un visiteur devient du code.
+      corriger:
+        - "Pour lire des données, utilise JSON.parse."
+        - "Pour choisir une action, utilise un objet qui associe chaque nom à une fonction."
+    pattern-either:
+      - patterns:
+          - pattern: eval($X)
+          - pattern-not: eval("...")
+      - patterns:
+          - pattern: new Function(..., $X)
+          - pattern-not: new Function(..., "...")
+
+  - id: js-page-piegee
+    languages: [javascript, typescript]
+    severity: ERROR
+    mode: taint
+    message: x
+    metadata:
+      gravite: important
+      titre: Une donnée reçue de l'extérieur est affichée sans protection
+      pourquoi: Un lien piégé peut exécuter du code dans la page et voler la session du visiteur. C'est une faille XSS.
+      corriger:
+        - "Pour afficher du texte, utilise textContent à la place de innerHTML."
+        - "S'il faut vraiment du HTML, nettoie-le avec DOMPurify.sanitize."
+    pattern-sources: *sources-js
+    pattern-sanitizers:
+      - pattern: DOMPurify.sanitize(...)
+      - pattern: encodeURIComponent(...)
+      - pattern: Number(...)
+      - pattern: parseInt(...)
+    pattern-sinks:
+      - pattern: $E.innerHTML = ...
+      - pattern: $E.outerHTML = ...
+      - pattern: $E.insertAdjacentHTML(...)
+      - pattern: document.write(...)
+      - pattern: res.send(...)
+
+  - id: js-html-react
+    languages: [javascript, typescript]
+    severity: INFO
+    message: x
+    metadata:
+      gravite: mineur
+      titre: Du HTML est inséré tel quel dans la page
+      pourquoi: React n'applique ici aucune protection. Si ce HTML contient un texte écrit par un utilisateur, il peut exécuter du code.
+      corriger:
+        - "Vérifie d'où vient ce HTML."
+        - "S'il peut contenir un texte d'utilisateur, nettoie-le avec DOMPurify.sanitize."
+        - "S'il est écrit par toi, ignore ce problème en donnant cette raison."
+    patterns:
+      - pattern: "<$T ... dangerouslySetInnerHTML={{__html: $X}} ... />"
+      - pattern-not: "<$T ... dangerouslySetInnerHTML={{__html: \"...\"}} ... />"
+      - pattern-not: "<$T ... dangerouslySetInnerHTML={{__html: DOMPurify.sanitize(...)}} ... />"
+
+  - id: js-chemin
+    languages: [javascript, typescript]
+    severity: ERROR
+    mode: taint
+    message: x
+    metadata:
+      gravite: urgent
+      titre: Une donnée reçue de l'extérieur choisit le fichier à ouvrir
+      pourquoi: Avec « ../ », un visiteur peut lire d'autres fichiers du serveur, comme .env.
+      corriger:
+        - "Ne garde que le nom du fichier avec path.basename(valeur)."
+        - "Vérifie que le chemin final reste dans le dossier prévu."
+    pattern-sources: *sources-js
+    pattern-sanitizers:
+      - pattern: path.basename(...)
+      - pattern: basename(...)
+      - pattern: Number(...)
+      - pattern: parseInt(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: fs.$F($P, ...)
+              - pattern: readFile($P, ...)
+              - pattern: readFileSync($P, ...)
+              - pattern: createReadStream($P, ...)
+              - pattern: writeFile($P, ...)
+              - pattern: writeFileSync($P, ...)
+              - pattern: unlink($P, ...)
+              - pattern: res.sendFile($P, ...)
+              - pattern: res.download($P, ...)
+          - focus-metavariable: $P
+
+  - id: js-adresse-libre
+    languages: [javascript, typescript]
+    severity: WARNING
+    mode: taint
+    message: x
+    metadata:
+      gravite: important
+      titre: Le serveur ouvre une adresse choisie par le visiteur
+      pourquoi: Un visiteur peut faire interroger par ton serveur des services internes, normalement inaccessibles. C'est une faille SSRF.
+      corriger:
+        - "N'accepte que des adresses présentes dans une liste fixe."
+    pattern-sources:
+      - pattern: req.query
+      - pattern: req.params
+      - pattern: req.body
+      - pattern: request.body
+      - pattern: await request.json()
+      - pattern: $X.searchParams.get(...)
+    pattern-sanitizers:
+      - pattern: encodeURIComponent(...)
+      - pattern: JSON.stringify(...)
+      - pattern: Number(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: fetch($U, ...)
+              - pattern: axios($U, ...)
+              - pattern: axios.$M($U, ...)
+              - pattern: http.get($U, ...)
+              - pattern: https.get($U, ...)
+          - focus-metavariable: $U
+          # Le serveur appelé est fixe : le visiteur ne choisit que la suite de l'adresse.
+          - metavariable-regex: { metavariable: $U, regex: "^(?![`'\"]https?://[\\w.-]+(:\\d+)?/)" }
+
+  - id: js-redirection
+    languages: [javascript, typescript]
+    severity: INFO
+    mode: taint
+    message: x
+    metadata:
+      gravite: mineur
+      titre: La page renvoie vers une adresse choisie par le visiteur
+      pourquoi: Un lien vers ton site peut conduire à une copie piégée, avec la confiance donnée à ton nom.
+      corriger:
+        - "N'accepte que des chemins internes : ils commencent par un seul « / »."
+    pattern-sources: *sources-js
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: res.redirect($U)
+              - pattern: res.redirect($CODE, $U)
+              - pattern: redirect($U, ...)
+              - pattern: location.href = $U
+              - pattern: location.assign($U)
+              - pattern: location.replace($U)
+          - focus-metavariable: $U
+          # « /ticket/… » reste sur le site ; « /… » non, car « //pirate.com » en sort.
+          - metavariable-regex: { metavariable: $U, regex: "^(?![`'\"](/[\\w-]|https?://[\\w.-]+/))" }
+
+  - id: js-tls
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: x
+    metadata:
+      gravite: important
+      titre: La vérification des certificats est désactivée
+      pourquoi: La connexion paraît chiffrée, mais n'importe qui sur le réseau peut se faire passer pour le serveur et tout lire.
+      corriger:
+        - "Retire cette option."
+        - "Pour un certificat interne, indique-le avec l'option ca."
+    pattern-either:
+      - pattern: "({..., rejectUnauthorized: false, ...})"
+      - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"
+      - pattern: process.env["NODE_TLS_REJECT_UNAUTHORIZED"] = "0"
+
+  - id: js-hasard
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: x
+    metadata:
+      gravite: important
+      titre: Un code secret est tiré avec un hasard prévisible
+      pourquoi: Math.random peut être deviné. Un jeton ou un mot de passe créé ainsi peut l'être aussi.
+      corriger:
+        - "Utilise crypto.randomUUID() ou crypto.getRandomValues()."
+    patterns:
+      - pattern-either:
+          - pattern: const $V = <... Math.random() ...>;
+          - pattern: let $V = <... Math.random() ...>;
+          - pattern: $V = <... Math.random() ...>
+          - pattern: $O.$V = <... Math.random() ...>
+      - metavariable-regex: { metavariable: $V, regex: (?i).*(token|jeton|secret|password|passe|otp|session).* }
+
+  - id: js-hachage
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: x
+    metadata:
+      gravite: important
+      titre: Un mot de passe est protégé par une méthode dépassée
+      pourquoi: MD5 et SHA se calculent des milliards de fois par seconde. Si la base fuit, les mots de passe seront retrouvés.
+      corriger:
+        - "Utilise crypto.scrypt, argon2 ou bcrypt."
+        - "Recalcule la protection de chaque compte à sa prochaine connexion."
+    patterns:
+      - pattern: $C.update($P, ...)
+      - metavariable-pattern:
+          metavariable: $C
+          patterns:
+            - pattern-either:
+                - pattern: createHash($A)
+                - pattern: crypto.createHash($A)
+      - metavariable-regex: { metavariable: $P, regex: (?i).*(password|passwd|motdepasse|mot_de_passe|\bmdp\b).* }
+
+  - id: js-jwt
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: x
+    metadata:
+      gravite: urgent
+      titre: Les jetons de connexion sont acceptés sans signature
+      pourquoi: N'importe qui peut fabriquer un jeton et se connecter à la place d'un autre.
+      corriger:
+        - "Retire « none » et indique l'algorithme attendu, par exemple HS256."
+    pattern: "jwt.verify(..., {..., algorithms: [..., \"none\", ...], ...}, ...)"
+
+  - id: js-cookie
+    languages: [javascript, typescript]
+    severity: INFO
+    message: x
+    metadata:
+      gravite: mineur
+      titre: Un cookie peut être lu par le code de la page
+      pourquoi: Si une page est piégée, le cookie de connexion peut être volé.
+      corriger:
+        - "Mets httpOnly à true, sauf si la page a vraiment besoin de lire ce cookie."
+    pattern: "({..., httpOnly: false, ...})"
