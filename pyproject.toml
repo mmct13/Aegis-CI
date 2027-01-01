@@ -1,7 +1,7 @@
 [project]
 name = "aegis-ci"
 version = "0.1.0"
-description = "Aegis-CI: Banking Grade DevSecOps Framework"
+description = "Aegis-CI : contrôle de sécurité DevSecOps à chaque changement de code"
 readme = "README.md"
 requires-python = ">=3.8"
 license = {text = "MIT"}

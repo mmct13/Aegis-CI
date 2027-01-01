@@ -6,105 +6,101 @@
 /_/  |_|\___/\__, /_/____/   /______/___/
 ```
 
-> **Aegis-CI**: The Banking-Grade DevSecOps Framework.
-> *Protecting Financial Data at the Source.*
+> **Aegis-CI** : un contrôle de sécurité DevSecOps à chaque changement de code.
+> *Si un problème grave est trouvé, la livraison s'arrête.*
 
-![CI Status](https://img.shields.io/github/actions/workflow/status/mmct13/Aegis-CI/security.yml?style=for-the-badge)
-![Python Version](https://img.shields.io/badge/python-3.8%2B-blue?style=for-the-badge)
-![License](https://img.shields.io/badge/license-MIT-green?style=for-the-badge)
-![Compliance](https://img.shields.io/badge/compliance-PCI--DSS-gold?style=for-the-badge)
+![État des vérifications](https://img.shields.io/github/actions/workflow/status/mmct13/Aegis-CI/security.yml?style=for-the-badge)
+![Version de Python](https://img.shields.io/badge/python-3.8%2B-blue?style=for-the-badge)
+![Licence](https://img.shields.io/badge/license-MIT-green?style=for-the-badge)
 
-## 🛡️ Presentation
+## 🛡️ Présentation
 
-**Aegis-CI** is a modular security framework designed to integrate seamlessly into CI/CD pipelines. It acts as a shield, preventing sensitive banking data leaks (PAN, IBAN) and critical software vulnerabilities from ever reaching production.
+**Aegis-CI** est un outil de sécurité modulaire qui s'intègre aux pipelines CI/CD. Il aide à repérer les données sensibles oubliées dans le code (numéros de carte, IBAN, clés d'accès) et les failles connues avant la mise en production.
 
-Built for high-security environments (Banking/Finance), it ensures **Continuous Compliance** with strict security standards like PCI-DSS.
+Ses règles s'inspirent des besoins de secteurs exigeants, comme la banque et la finance. C'est un projet personnel : il n'est pas certifié PCI-DSS et ne remplace ni un audit ni une certification.
 
-### 🚀 Key Features
+### 🚀 Fonctionnalités
 
-*   **🧠 Static Application Security Testing (SAST)**:
-    *   Powered by `semgrep`.
-    *   Detects logical vulnerabilities (SQLi, XSS, insecure deserialization) across Python, Angular/TS, and .NET/C#.
-*   **🔒 Multi-Domain DLP (Data Loss Prevention)**: 
-    *   Banking: Algorithmic detection of Credit Card Numbers (PAN) and IBAN.
-    *   Privacy/GDPR: Emails, Phone numbers, IP addresses.
-    *   Healthcare/HIPAA: SSN detection.
-    *   Blocks commits containing sensitive data in any file format.
-*   **👮 Compliance Gatekeeper**:
-    *   **Python**: Dependency scanning (`safety`) against known CVEs.
-    *   **Node/Angular**: Dependency scanning (`npm audit`).
-    *   **.NET**: Dependency scanning (`dotnet list package --vulnerable`).
-    *   **Domain Rules**: Validates presence of mandatory files (e.g. PRIVACY.md for GDPR).
-    *   **Zero-Trust**: Blocks deployments with critical vulnerabilities.
-*   **📊 Executive & Developer Reporting**:
-    *   Generates professional PDF security certificates.
-    *   **Stunning HTML Dashboards**: Modern, interactive HTML reports with glassmorphism and animations.
-    *   **SARIF Export**: Native `aegis_sast.sarif` generation for CI/CD integrations (e.g. GitHub Code Scanning).
-    *   **Customizable Branding**: Configurable colors and company name via `aegis.yaml`.
-*   **🔒 Standard Hygiene**:
-    *   Secret detection (API Keys, Tokens) via `gitleaks`.
-    *   Code quality & linting enforcement.
+*   **🧠 Analyse statique du code (SAST)** :
+    *   Basée sur `semgrep`.
+    *   Recherche des failles (injection SQL, XSS, désérialisation non sûre) en Python, Angular/TypeScript et .NET/C#.
+*   **🔒 Détection de données sensibles (DLP)** :
+    *   Banque : numéros de carte (PAN) et IBAN.
+    *   Vie privée / RGPD : e-mails, numéros de téléphone, adresses IP.
+    *   Santé / HIPAA : numéros de sécurité sociale américains (SSN).
+    *   Bloque les commits qui contiennent des données sensibles.
+*   **👮 Contrôle des dépendances et des règles** :
+    *   **Python** : dépendances comparées aux CVE connues (`safety`).
+    *   **Node/Angular** : `npm audit`.
+    *   **.NET** : `dotnet list package --vulnerable`.
+    *   **Règles par domaine** : vérifie la présence des fichiers obligatoires (par exemple `PRIVACY.md` pour le RGPD).
+    *   Bloque la livraison en cas de faille critique.
+*   **📊 Rapports** :
+    *   Rapport de sécurité en PDF.
+    *   Tableau de bord HTML interactif.
+    *   **Export SARIF** : fichier `aegis_sast.sarif` pour les intégrations CI/CD (par exemple GitHub Code Scanning).
+    *   Couleurs et nom de l'entreprise réglables dans `aegis.yaml`.
+*   **🧹 Hygiène du code** :
+    *   Détection des secrets (clés d'API, jetons) avec `gitleaks`.
+    *   Contrôle de la qualité et du style du code.
 
-## 🛠️ Installation & Usage
+## 🛠️ Installation et utilisation
 
-### Prerequisites
-*   Python 3.8+
+### Prérequis
+*   Python 3.8 ou plus
 *   Git
 
 ### Configuration (aegis.yaml)
 
-Aegis-CI supports a multi-domain configuration. Create an `aegis.yaml` file in the root of your repository:
+Aegis-CI accepte plusieurs domaines à la fois. Créez un fichier `aegis.yaml` à la racine de votre dépôt :
 
 ```yaml
-company_name: "BNETD"
+company_name: "Entreprise Exemple"
 domains:
   - banking
   - gdpr
 colors:
-  primary: [0, 102, 51]      # Example BNETD Green
+  primary: [0, 102, 51]      # Couleur principale des rapports
   secondary: [0, 51, 25]
   background: [245, 250, 245]
   text: [30, 30, 30]
 ```
 
-### Quick Start (For Developers)
+### Démarrage rapide (développeurs)
 
-1.  **Clone the repository**
+1.  **Cloner le dépôt**
     ```bash
     git clone https://github.com/mmct13/Aegis-CI.git
     cd Aegis-CI
     ```
 
-2.  **Install Dependencies**
+2.  **Installer les dépendances**
     ```bash
     pip install .
-    # Or for development:
+    # Ou, pour le développement :
     pip install -r requirements.txt
     ```
 
-3.  **Run Tests**
+3.  **Lancer les tests**
     ```bash
     pytest
     ```
 
-4.  **Generate a Report**
+4.  **Générer un rapport**
     ```bash
     python scripts/reporter.py
     ```
-    *This will generate `aegis_report.pdf` in the current directory.*
+    *Le fichier `aegis_report.pdf` est créé dans le dossier courant.*
 
-## 🤝 Integration
+## 🤝 Intégration
 
-To use Aegis-CI in **your** project (as a security layer), please refer to the [Integration Guide](INTEGRATION_GUIDE.md).
+Pour utiliser Aegis-CI dans **votre** projet, suivez le [guide d'intégration](INTEGRATION_GUIDE.md).
 
 ## 📄 Documentation
 
-*   **[Full Guide (GUIDE.md)](GUIDE.md)**: Detailed instructions on architecture and extending the framework.
-*   **[Integration Guide](INTEGRATION_GUIDE.md)**: How to add Aegis-CI to existing repositories.
+*   **[Guide complet (GUIDE.md)](GUIDE.md)** : architecture et extension de l'outil.
+*   **[Guide d'intégration](INTEGRATION_GUIDE.md)** : ajouter Aegis-CI à un dépôt existant.
 
-## 👨‍💻 Contributing
+## 👨‍💻 Contribuer
 
-We welcome contributions! Please see `CONTRIBUTING.md` (coming soon) for details.
-
----
-*Built with ❤️ for Secure Development.*
+Les contributions sont les bienvenues : ouvrez une issue ou une pull request.
