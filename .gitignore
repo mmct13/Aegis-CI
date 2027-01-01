@@ -53,3 +53,6 @@ cover/
 .vscode/
 .idea/
 *.swp
+
+# Node.js
+node_modules/

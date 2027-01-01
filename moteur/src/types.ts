@@ -1,0 +1,73 @@
+export const SEVERITIES = ['urgent', 'important', 'mineur'] as const;
+export type Severity = (typeof SEVERITIES)[number];
+
+export type CheckId = 'secrets' | 'donnees';
+export type Category = 'Secret' | 'Donnée bancaire' | 'Donnée personnelle';
+
+/** Résultat brut d'une vérification. `secrets` contient les valeurs en clair : il ne doit jamais sortir du moteur. */
+export interface RawFinding {
+  check: CheckId;
+  rule: string;
+  severity: Severity;
+  category: Category;
+  title: string;
+  file: string;
+  line: number;
+  secrets: string[];
+  /** Version masquée de la valeur principale. */
+  masked: string;
+  /** Renseigné quand le secret n'existe plus que dans l'historique Git. */
+  commit?: string;
+}
+
+/** Problème présenté à l'utilisateur : aucune valeur sensible en clair. */
+export interface Finding {
+  id: string;
+  check: CheckId;
+  rule: string;
+  severity: Severity;
+  category: Category;
+  title: string;
+  file: string;
+  line: number;
+  excerpt: string;
+  /** Autres endroits où se trouve exactement la même valeur. */
+  also: { file: string; line: number }[];
+  commit?: string;
+  why: string;
+  fix: string[];
+  /** Raison donnée dans aegis.yaml, si le problème est ignoré. */
+  ignoredBecause?: string;
+}
+
+/** `non-verifie` n'est jamais un succès : la vérification n'a pas pu se faire, ou pas entièrement. */
+export type CheckState = 'rien-trouve' | 'problemes' | 'non-verifie';
+
+export interface CheckResult {
+  id: CheckId;
+  name: string;
+  state: CheckState;
+  count: number;
+  reason?: string;
+}
+
+export interface ScanResult {
+  version: 1;
+  project: string;
+  root: string;
+  date: string;
+  durationMs: number;
+  files: { scanned: number; binary: number; tooLarge: string[]; unreadable: string[]; excluded: number };
+  checks: CheckResult[];
+  findings: Finding[];
+  ignored: Finding[];
+  grade: string;
+  /** Vrai si au moins une vérification n'a pas pu être menée à bien. */
+  incomplete: boolean;
+  warnings: string[];
+  /** Ce qu'Aegis ne sait pas encore vérifier. */
+  notCovered: string[];
+}
+
+/** Erreur attendue, affichée telle quelle à l'utilisateur. */
+export class AegisError extends Error {}
