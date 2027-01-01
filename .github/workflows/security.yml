@@ -2,108 +2,56 @@ name: Security Pipeline
 
 on:
   push:
-    branches: [ "master", "main" ]
   pull_request:
-    branches: [ "master", "main" ]
 
 permissions:
   contents: read
-  security-events: write
-  actions: read
 
 jobs:
-  # 0. Unit Tests
-  tests:
-    name: Unit Tests (Pytest)
+  aegis:
+    name: Aegis s'analyse lui-même
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - name: Set up Python
-        uses: actions/setup-python@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: '3.9'
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install .
-          pip install pytest
-      - name: Run Tests
-        run: pytest
+          persist-credentials: false
+      - uses: ./
 
-  # 1. Secret Scanning (Redondance avec pre-commit)
-  gitleaks:
-    name: Secret Detection (Gitleaks)
+  moteur:
+    name: Tests du moteur
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
-
-      - name: Show Aegis Banner
-        run: |
-          echo -e "\033[36m    ___               _          ______ ____\n   /   |  ___  ____ _(_)____    / ____//  _/\n  / /| | / _ \/ __ \`/ / ___/___/ /     / /  \n / ___ |/  __/ /_/ / (__  )___/ /___ _/ /   \n/_/  |_|\___/\__, /_/____/    \____//___/   \n            /____/                          \033[0m\n    \033[1;32m[+] Aegis-CI Security System Active\033[0m\n    \033[36m   By Marshall Christ\033[0m"
-
-
-
-      - uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          headless: true
-          redact: true
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: moteur
+      - run: npm run typecheck
+        working-directory: moteur
+      - run: npm run aegis -- outils installer
+        working-directory: moteur
+      - run: npm test
+        working-directory: moteur
+      - run: npm ci --ignore-scripts --no-audit --no-fund && npm run typecheck && node --test test/store.test.ts
+        working-directory: application
 
-  # 2. SAST Scanning (Semgrep)
-  semgrep:
-    name: SAST Scan (Semgrep)
+  # Anciens scripts Python, gardés jusqu'à leur remplacement complet.
+  python:
+    name: Anciens tests Python
     runs-on: ubuntu-latest
-    if: (github.actor != 'dependabot[bot]')
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - name: Install Semgrep
-        run: python -m pip install semgrep
-      - name: Run Semgrep
-        run: semgrep scan --config p/default --sarif -o results.sarif || true
-
-      - name: Upload SARIF file
-        uses: github/codeql-action/upload-sarif@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sarif_file: results.sarif
-        if: always()
-
-  # 3. SCA Scanning (Trivy)
-  trivy:
-    name: SCA Scan (Trivy)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@master
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          scan-type: 'fs'
-          ignore-unfixed: true
-          format: 'sarif'
-          output: 'trivy-results.sarif'
-          severity: 'CRITICAL,HIGH'
-
-      - name: Upload Trivy scan results to GitHub Security tab
-        uses: github/codeql-action/upload-sarif@v4
-        with:
-          sarif_file: 'trivy-results.sarif'
-        if: always()
-
-  # 4. Infrastructure Scanning (Checkov)
-  checkov:
-    name: IaC Scan (Checkov)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Run Checkov action
-        uses: bridgecrewio/checkov-action@master
-        with:
-          directory: .
-          framework: all
-          quiet: true
-          soft_fail: true # Ne bloque pas le build au début (ajuster selon maturité)
-          output_format: cli
+          python-version: '3.13'
+      - run: pip install . pytest
+      - run: pytest

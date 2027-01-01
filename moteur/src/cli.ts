@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
-import { existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { DATA_KINDS, loadConfig, parseSeverity } from './config.ts';
+import { annotations, markdown } from './github.ts';
 import { checkCommit, renderCommit, type GuardOptions } from './guard.ts';
 import { BLOCKED, installGuard, removeGuard } from './hook.ts';
 import { renderText } from './report.ts';
@@ -23,6 +24,7 @@ Options de scan
   --historique               cherche aussi dans les anciens commits
   --seuil <gravité>          échoue dès « urgent », « important » ou « mineur »
   --json                     résultat pour un autre programme
+  --github                   résultat affiché par GitHub Actions
   --tolerer-partiel          n'échoue pas si une partie seulement n'a pas pu être vérifiée
 
 Code de sortie
@@ -77,7 +79,7 @@ async function main(): Promise<number> {
     allowPositionals: true,
     options: {
       details: { type: 'boolean', default: false }, historique: { type: 'boolean', default: false }, json: { type: 'boolean', default: false },
-      'tolerer-partiel': { type: 'boolean', default: false }, retirer: { type: 'boolean', default: false },
+      github: { type: 'boolean', default: false }, 'tolerer-partiel': { type: 'boolean', default: false }, retirer: { type: 'boolean', default: false },
       seuil: { type: 'string' }, aide: { type: 'boolean', short: 'h', default: false }, help: { type: 'boolean', default: false },
     },
   });
@@ -107,6 +109,10 @@ async function main(): Promise<number> {
   else {
     process.stdout.write(renderText(result, values.details, process.stdout.isTTY && !process.env.NO_COLOR));
     if (!TOOL_NAMES.every(isInstalled) || !vulnerabilityListDate()) console.log('\nInstalle ce qui manque : aegis outils installer');
+  }
+  if (values.github) {
+    process.stdout.write(annotations(result, threshold));
+    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown(result));
   }
   const failed = values['tolerer-partiel'] ? result.checks.some((c) => c.failed) : result.incomplete;
   return reaches(result.findings, threshold) ? 1 : failed ? 2 : 0;

@@ -43,8 +43,16 @@ npm run aegis -- proteger ../mon-projet --retirer
 
 - Seuls les problèmes **ajoutés** par le commit le bloquent, à partir du seuil choisi. Les anciens ne gênent pas.
 - C'est le contenu préparé avec `git add` qui est vérifié. Compte 2 à 3 secondes par commit.
-- Si Aegis tombe en panne, le commit passe et un message dit qu'il n'a **pas** été vérifié. `git commit --no-verify` saute aussi la vérification.
+- Si Aegis tombe en panne, le commit passe et un message dit qu'il n'a **pas** été vérifié. `git commit --no-verify` saute aussi la vérification : le contrôle GitHub sert de second filet.
 - Un hook `pre-commit` déjà présent continue de tourner avant Aegis. Avec husky ou un autre gestionnaire, il faut ajouter la commande soi-même.
+
+## Contrôle GitHub
+
+L'action se trouve dans `action.yml`, à la racine du dépôt. Elle analyse tout le projet, montre les problèmes à côté du code et échoue à partir du seuil. Une vérification faite en partie seulement donne un avertissement ; une vérification qui n'a pas pu tourner fait échouer le contrôle.
+
+```yaml
+- uses: mmct13/Aegis-CI@<empreinte du commit>   # l'application l'écrit pour toi
+```
 
 ## Réglages : `aegis.yaml`, à la racine du projet analysé
 
