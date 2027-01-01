@@ -42,6 +42,8 @@ export interface Finding {
   fix: string[];
   /** Raison donnée dans aegis.yaml, si le problème est ignoré. */
   ignoredBecause?: string;
+  /** Identifiant inscrit dans aegis.yaml : il peut désigner un autre endroit où se trouve la même valeur. */
+  ignoredAs?: string;
 }
 
 /** `non-concerne` : le projet ne contient rien de ce genre. `non-verifie` n'est jamais un succès : la vérification n'a pas pu se faire, ou pas entièrement. */

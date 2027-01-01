@@ -2,19 +2,23 @@ import { createHash } from 'node:crypto';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { advise } from './advice.ts';
-import { loadConfig, type Config } from './config.ts';
+import { DATA_KINDS, loadConfig, type Config, type DataKind } from './config.ts';
 import { collectFiles, git } from './files.ts';
 import { scanGitleaks } from './gitleaks.ts';
 import { clean, excerpt, maskSecret } from './mask.ts';
 import { scanCode, type CheckOutput } from './opengrep.ts';
 import { ARCHIVE, scanFile } from './rules.ts';
-import { isInstalled, TOOLS, type ToolName } from './tools.ts';
+import { isInstalled, TOOLS, withSignal, type ToolName } from './tools.ts';
 import { scanDependencies, scanDocker } from './trivy.ts';
 import { AegisError, SEVERITIES, type CheckId, type CheckResult, type Finding, type RawFinding, type ScanResult, type Severity } from './types.ts';
 
 export interface ScanOptions {
   /** Cherche aussi les secrets retirés des fichiers mais encore présents dans l'historique Git. */
   history?: boolean;
+  /** Données à ne pas chercher, en plus de celles désactivées dans aegis.yaml. */
+  without?: DataKind[];
+  /** Arrête l'analyse et les outils en cours. */
+  signal?: AbortSignal;
   onProgress?: (step: 'fichiers' | CheckId) => void;
 }
 
@@ -115,15 +119,23 @@ const needs = (tool: ToolName, work: () => Promise<CheckOutput>) => async (): Pr
   return work();
 };
 
-export async function scan(folder: string, options: ScanOptions = {}): Promise<ScanResult> {
+export function scan(folder: string, options: ScanOptions = {}): Promise<ScanResult> {
+  return withSignal(options.signal, () => analyse(folder, options));
+}
+
+async function analyse(folder: string, options: ScanOptions): Promise<ScanResult> {
   const begin = Date.now();
   const given = resolve(folder);
   if (!existsSync(given) || !statSync(given).isDirectory()) throw new AegisError(`Ce dossier n'existe pas : ${given}`);
   const root = realpathSync(given);
   const config: Config = loadConfig(root);
   const warnings = [...config.warnings];
+  const off = DATA_KINDS.filter((k) => !config.data[k] || options.without?.includes(k));
+  for (const kind of off) config.data[kind] = false;
 
-  options.onProgress?.('fichiers');
+  const checkStop = (): void => { if (options.signal?.aborted) throw new AegisError('Analyse arrêtée.'); };
+  const step = (name: 'fichiers' | CheckId): void => { checkStop(); options.onProgress?.(name); };
+  step('fichiers');
   const set = await collectFiles(root, config.exclude);
   warnings.push(...set.warnings);
   // Une analyse qui n'a rien lu ne doit jamais passer pour un succès.
@@ -138,7 +150,7 @@ export async function scan(folder: string, options: ScanOptions = {}): Promise<S
 
   /** Une vérification qui échoue est « incomplète » ; elle n'empêche pas les autres. */
   const attempt = async (id: CheckId, work: () => Promise<CheckOutput>): Promise<void> => {
-    options.onProgress?.(id);
+    step(id);
     try {
       const output = await work();
       raw.push(...output.findings);
@@ -146,12 +158,13 @@ export async function scan(folder: string, options: ScanOptions = {}): Promise<S
       warnings.push(...output.notes ?? []);
       if (!output.concerned) absent.add(id);
     } catch (e) {
+      checkStop();
       if (!(e instanceof AegisError)) throw e;
       problems[id].push(e.message);
     }
   };
   await attempt('secrets', needs('gitleaks', async () => ({ findings: await scanGitleaks(root, set, options.history ?? false), problems: [], concerned: true })));
-  options.onProgress?.('donnees');
+  step('donnees');
   for (const file of set.files) raw.push(...scanFile(file, config.data, tracked && tracked.has(file.path)));
   await attempt('dependances', needs('trivy', () => scanDependencies(set)));
   await attempt('code', needs('opengrep', () => scanCode(set)));
@@ -159,8 +172,7 @@ export async function scan(folder: string, options: ScanOptions = {}): Promise<S
 
   const unread = set.tooLarge.length + set.unreadable.length;
   if (unread) for (const id of ['secrets', 'donnees'] as const) problems[id].push(`${unread} fichier${unread > 1 ? 's' : ''} non lu${unread > 1 ? 's' : ''}`);
-  const off = Object.entries(config.data).filter(([, on]) => !on).map(([k]) => k);
-  if (off.length) warnings.push(`Désactivé dans aegis.yaml : ${off.join(', ')}.`);
+  if (off.length) warnings.push(`Non cherché, selon tes réglages : ${off.join(', ')}.`);
 
   const texts = new Map(set.files.filter((f) => raw.some((r) => r.file === f.path)).map((f) => [f.path, f.text.split('\n')]));
   const reasons = new Map(config.ignore.map((i) => [i.id, i.reason]));
@@ -168,7 +180,7 @@ export async function scan(folder: string, options: ScanOptions = {}): Promise<S
   const findings: Finding[] = [], ignored: Finding[] = [];
   for (const { finding, ids } of group(unique, published).sort((a, b) => byImportance(a.finding, b.finding))) {
     const id = ids.find((i) => reasons.has(i));
-    if (id) ignored.push({ ...finding, ignoredBecause: reasons.get(id)! });
+    if (id) ignored.push({ ...finding, ignoredBecause: reasons.get(id)!, ignoredAs: id });
     else findings.push(finding);
   }
   const stale = config.ignore.filter((i) => !published.some((f) => f.id === i.id));

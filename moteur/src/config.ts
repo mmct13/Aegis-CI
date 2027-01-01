@@ -1,6 +1,6 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parse } from 'yaml';
+import { isMap as isYamlMap, isSeq, parse, parseDocument } from 'yaml';
 import { AegisError, SEVERITIES, type Severity } from './types.ts';
 
 export const DATA_KINDS = ['cartes', 'iban', 'telephones', 'emails'] as const;
@@ -65,6 +65,21 @@ export function loadConfig(root: string): Config {
     }
   }
   return config;
+}
+
+/** Ajoute un problème à « ignorer » dans aegis.yaml, ou l'en retire sans raison donnée. Le reste du fichier et ses commentaires sont gardés. */
+export function setIgnored(root: string, id: string, reason?: string): void {
+  loadConfig(root); // Un fichier invalide n'est jamais réécrit.
+  const path = join(root, 'aegis.yaml'), text = existsSync(path) ? readFileSync(path, 'utf8') : '';
+  const doc = parseDocument(text);
+  if (!isYamlMap(doc.contents)) doc.contents = doc.createNode({}) as never;
+  const current = doc.get('ignorer'), list = isSeq(current) ? current : doc.createNode([]);
+  list.items = list.items.filter((item) => !(isYamlMap(item) && String(item.get('id')) === id));
+  if (reason?.trim()) list.items.push(doc.createNode({ id, raison: reason.trim() }));
+  if (list.items.length) doc.set('ignorer', list); else doc.delete('ignorer');
+  const empty = isYamlMap(doc.contents) && !doc.contents.items.length;
+  const output = empty ? (doc.commentBefore ?? '').replace(/^/gm, '#') : doc.toString({ lineWidth: 0 });
+  writeFileSync(path, text.includes('\r\n') ? output.replace(/\r?\n/g, '\r\n') : output);
 }
 
 export function parseSeverity(value: unknown): Severity | undefined {

@@ -1,16 +1,13 @@
-import { execFile } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import { join, posix } from 'node:path';
-import { promisify } from 'node:util';
 import { scanCompose } from './compose.ts';
 import type { FileSet, SourceFile } from './files.ts';
 import type { CheckOutput } from './opengrep.ts';
 import { ARCHIVE, DEV_FILE } from './rules.ts';
 import { withCopy } from './temp.ts';
-import { toolPath, trivyCache, vulnerabilityListDate } from './tools.ts';
+import { runTool, trivyCache, vulnerabilityListDate } from './tools.ts';
 import { AegisError, type RawFinding, type Severity } from './types.ts';
 
-const run = promisify(execFile);
 const LOCKS = ['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'composer.lock', 'poetry.lock', 'Pipfile.lock', 'uv.lock', 'requirements.txt', 'pubspec.lock', 'Gemfile.lock', 'go.mod', 'go.sum', 'Cargo.lock', 'packages.lock.json', 'gradle.lockfile'];
 /** Fichier qui annonce des dépendances, et fichiers qui en donnent les versions exactes. */
 const MANIFESTS: [RegExp, string[], (text: string) => boolean][] = [
@@ -34,8 +31,7 @@ async function trivy(files: SourceFile[], args: string[]): Promise<any[]> {
   return withCopy(files, async (folder, temp) => {
     await mkdir(trivyCache(), { recursive: true });
     try {
-      const { stdout } = await run(toolPath('trivy'), ['fs', ...args, '--format', 'json', '--cache-dir', trivyCache(), '--skip-db-update', '--skip-java-db-update', '--skip-check-update', '--offline-scan', '--disable-telemetry', '--skip-version-check', '--quiet', folder],
-        { cwd: temp, maxBuffer: 512 * 1024 * 1024, windowsHide: true, timeout: 10 * 60_000 });
+      const stdout = await runTool('trivy', ['fs', ...args, '--format', 'json', '--cache-dir', trivyCache(), '--skip-db-update', '--skip-java-db-update', '--skip-check-update', '--offline-scan', '--disable-telemetry', '--skip-version-check', '--quiet', folder], temp, 10);
       return JSON.parse(stdout).Results ?? [];
     } catch (e) {
       throw new AegisError(`Trivy n'a pas terminé son analyse (${String((e as { stderr?: string }).stderr || (e as Error).message).trim().split('\n')[0]!.slice(0, 200)})`);

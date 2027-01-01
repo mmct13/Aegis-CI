@@ -1,15 +1,12 @@
-import { execFile } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import type { FileSet } from './files.ts';
 import { maskSecret } from './mask.ts';
 import { isPlaceholder } from './rules.ts';
-import { toolPath } from './tools.ts';
+import { runTool } from './tools.ts';
 import { AegisError, type RawFinding } from './types.ts';
 
-const run = promisify(execFile);
 const TITLES: [RegExp, string][] = [
   [/^stripe/, 'Une clé de paiement Stripe est écrite en clair'],
   [/^aws/, 'Une clé d\'accès Amazon (AWS) est écrite en clair'],
@@ -33,8 +30,7 @@ async function leaks(root: string, mode: 'dir' | 'git', skipped: string[]): Prom
     const config = join(temp, 'gitleaks.toml');
     await writeFile(config, `[extend]\nuseDefault = true\n${paths.length ? `[[allowlists]]\npaths = [\n${paths.join(',\n')}\n]\n` : ''}`);
     // Le résultat passe par la sortie standard : aucun secret en clair n'est écrit sur le disque.
-    const { stdout } = await run(toolPath('gitleaks'), [mode, '.', '--config', config, '--report-format', 'json', '--report-path', '-', '--exit-code', '0', '--ignore-gitleaks-allow', '--no-banner', '--log-level', 'error'],
-      { cwd: root, maxBuffer: 512 * 1024 * 1024, windowsHide: true });
+    const stdout = await runTool('gitleaks', [mode, '.', '--config', config, '--report-format', 'json', '--report-path', '-', '--exit-code', '0', '--ignore-gitleaks-allow', '--no-banner', '--log-level', 'error'], root);
     const parsed: unknown = JSON.parse(stdout);
     if (!Array.isArray(parsed)) throw new Error('réponse inattendue');
     // La règle générique prend parfois « CLE=votre-valeur » pour un secret : on écarte ces exemples.
