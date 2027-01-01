@@ -51,6 +51,11 @@ export const TRAPS: [file: string, rule: RegExp][] = [
   ['docs/virement.md', /^iban$/],
   ['database/ClientSeeder.php', /^telephone$/],
   ['exports/contacts.csv', /^email$/],
+  ['docker-compose.yml', /^compose-port-base$/],
+  ['package-lock.json', /^dependance$/],
+  ['src/recherche.php', /^php-injection-sql$/],
+  ['Dockerfile', /^ds-0002$/],
+  ['archive/v1/package-lock.json', /^dependances-archivees$/],
 ];
 
 export function createTrappedProject(root: string): void {
@@ -68,7 +73,17 @@ export function createTrappedProject(root: string): void {
   write('scripts/publier.sh', `#!/bin/sh\ncurl -H "Authorization: token ${V.github}" https://api.github.com\n`);
   write('certs/serveur.pem', `-----BEGIN RSA PRIVATE ${'KEY'}-----\n${keyBody}\n-----END RSA PRIVATE ${'KEY'}-----\n`);
   write('.env', `APP_NAME=boutique\nDB_PASSWORD=${V.env}\n`);
-  write('docker-compose.yml', `services:\n  db:\n    environment:\n      POSTGRES_PASSWORD: ${V.yaml}\n`);
+  write('docker-compose.yml', `services:\n  db:\n    environment:\n      POSTGRES_PASSWORD: ${V.yaml}\n    image: postgres:17\n    ports: ["5432:5432"]\n`);
+  for (const folder of ['', 'archive/v1/']) {
+    write(`${folder}package.json`, '{ "name": "boutique", "dependencies": { "lodash": "4.17.20" } }\n');
+    write(`${folder}package-lock.json`, JSON.stringify({ name: 'boutique', lockfileVersion: 3, packages: { '': { name: 'boutique', dependencies: { lodash: '4.17.20' } }, 'node_modules/lodash': { version: '4.17.20' } } }, null, 2));
+  }
+  write('src/recherche.php', `<?php\n$q = $_GET['q'];\nmysqli_query($db, "SELECT * FROM produits WHERE nom = '$q'");\n`);
+  write('Dockerfile', 'FROM node:24-alpine\nCOPY . /app\nCMD ["node", "/app/index.js"]\n');
+  // Un projet ne peut pas désactiver les outils à sa façon.
+  write('trivy.yaml', 'severity: [LOW]\n');
+  write('.trivyignore', 'DS-0002\nCVE-2021-23337\n');
+  write('.semgrepignore', '*.php\n');
   write('src/base.js', `const db = connect('postgres://app:${V.url}@db.interne:5432/app');\n`);
   write('Api/appsettings.json', `{ "ConnectionStrings": { "Main": "Server=db;User Id=sa;Password=${V.dotnet};" } }\n`);
   write('outils/sauvegarde.ps1', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`$Cible = 'D:'\r\n$password = "${V.utf16}"\r\n`, 'utf16le')]));

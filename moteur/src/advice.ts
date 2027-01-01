@@ -37,6 +37,7 @@ const SECRET = {
 };
 
 export function advise(finding: RawFinding): { why: string; fix: string[] } {
+  if (finding.why && finding.fix) return { why: finding.why, fix: finding.fix };
   const advice = ADVICE[finding.rule] ?? SECRET;
   return finding.commit
     ? { why: `Ce secret n'est plus dans les fichiers actuels, mais l'historique Git le contient toujours. ${SECRET.why}`, fix: [SECRET.fix[0]!, 'Une fois l\'accès désactivé, nettoyer l\'historique est facultatif.'] }

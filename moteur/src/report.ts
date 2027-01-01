@@ -15,10 +15,10 @@ export function renderText(result: ScanResult, details: boolean, color: boolean)
   const out: string[] = ['', `${paint('bold', clean(result.project))}  ${paint('dim', clean(result.root))}`, ''];
   for (const check of result.checks) {
     const found = check.count ? paint('red', plural(check.count, 'problème')) : '';
-    const state = check.state === 'non-verifie' ? paint('yellow', `vérification incomplète : ${clean(check.reason ?? '')}`) + (found && `, ${found}`) : found || paint('green', 'rien trouvé');
+    const state = check.state === 'non-verifie' ? paint('yellow', `vérification incomplète : ${clean(check.reason ?? '')}`) + (found && `, ${found}`) : found || (check.state === 'non-concerne' ? paint('dim', 'non concerné') : paint('green', 'rien trouvé'));
     out.push(`  ${check.name.padEnd(20)}${state}`);
   }
-  out.push(`  ${paint('dim', `${result.notCovered.join(', ')} : pas encore vérifiés par Aegis`)}`, '');
+  out.push('');
 
   for (const f of result.findings) {
     out.push(`${paint(COLOR[f.severity], f.severity.toUpperCase())}${' '.repeat(10 - f.severity.length)}${paint('bold', f.title)}`);

@@ -26,7 +26,9 @@ const FAKE_EMAIL = /@(?:(?:[\w-]+\.)*example\.(?:com|org|net)|(?:[\w-]+\.)+(?:te
 /** À partir de ce nombre de coordonnées dans un même fichier, on a sans doute affaire à un vrai fichier de contacts. */
 const MANY = 5;
 
-const DEV_FILE = /(?:^|\/)(?:tests?|__tests__|spec|\.github\/workflows)\/|\.(?:dev|test|spec|local)\./i;
+/** Code rangé de côté, qui ne tourne en principe plus. */
+export const ARCHIVE = /(?:^|\/)_?archives?\//i;
+export const DEV_FILE = /(?:^|\/)(?:tests?|__tests__|spec|\.github\/workflows)\/|\.(?:dev|test|spec|local)\./i;
 const LOCAL_HOST = /^(?:localhost|127\.\d+\.\d+\.\d+|\[::1\])$/i;
 /** Un mot tout simple dans un test, ou pour une base locale, est une convention de développement, pas un vrai secret. */
 const isThrowaway = (value: string, local: boolean): boolean => local && /^[a-z]{1,16}$/i.test(value);

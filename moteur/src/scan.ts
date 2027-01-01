@@ -4,9 +4,12 @@ import { basename, join, resolve } from 'node:path';
 import { advise } from './advice.ts';
 import { loadConfig, type Config } from './config.ts';
 import { collectFiles, git } from './files.ts';
-import { gitleaksInstalled, scanGitleaks } from './gitleaks.ts';
+import { scanGitleaks } from './gitleaks.ts';
 import { clean, excerpt, maskSecret } from './mask.ts';
-import { scanFile } from './rules.ts';
+import { scanCode, type CheckOutput } from './opengrep.ts';
+import { ARCHIVE, scanFile } from './rules.ts';
+import { isInstalled, TOOLS, type ToolName } from './tools.ts';
+import { scanDependencies, scanDocker } from './trivy.ts';
 import { AegisError, SEVERITIES, type CheckId, type CheckResult, type Finding, type RawFinding, type ScanResult, type Severity } from './types.ts';
 
 export interface ScanOptions {
@@ -51,15 +54,39 @@ function publish(raw: RawFinding[], texts: Map<string, string[]>): Finding[] {
   for (const list of pairs.values()) list.sort((a, b) => b[0].length - a[0].length);
   const occurrences = new Map<string, number>();
   return raw.map((f) => {
-    const line = f.commit || f.rule === 'fichier-env' ? undefined : texts.get(f.file)?.[f.line - 1];
+    const line = f.commit || f.rule === 'fichier-env' || f.check === 'dependances' ? undefined : texts.get(f.file)?.[f.line - 1];
     const shown = line === undefined ? f.masked : excerpt(line, pairs.get(f.file) ?? [], f.masked);
     // L'identifiant repose sur la ligne masquée : il survit aux déplacements et ne permet pas de retrouver la valeur.
-    const key = [f.rule, f.file, f.commit ?? '', f.rule === 'telephone' || f.rule === 'email' ? '' : shown].join('\0');
+    const key = [f.rule, f.file, f.commit ?? '', f.key ?? (f.rule === 'telephone' || f.rule === 'email' ? '' : shown)].join('\0');
     const n = occurrences.get(key) ?? 0;
     occurrences.set(key, n + 1);
     const { check, rule, severity, category, title, commit } = f;
     return { id: createHash('sha256').update(`${key}\0${n}`).digest('hex').slice(0, 10), check, rule, severity, category, title, file: clean(f.file), line: f.line, excerpt: shown, also: [], ...(commit && { commit }), ...advise(f) };
   });
+}
+
+/** Du code archivé ne tourne en principe plus : ses failles ne doivent pas noyer celles du vrai projet. Ses secrets, eux, gardent leur gravité. */
+function calmArchives(raw: RawFinding[], warnings: string[]): RawFinding[] {
+  const kept: RawFinding[] = [], libraries = new Map<string, RawFinding[]>();
+  let calmed = false;
+  for (const f of raw) {
+    if (!ARCHIVE.test(f.file) || f.check === 'secrets' || f.check === 'donnees') { kept.push(f); continue; }
+    calmed = true;
+    if (f.check === 'dependances') libraries.set(f.file, [...libraries.get(f.file) ?? [], f]);
+    else kept.push({ ...f, severity: 'mineur' });
+  }
+  for (const [file, list] of libraries) {
+    const folder = file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : '.', names = list.sort(byImportance).map((f) => f.title.split(' a ')[0]!);
+    kept.push({
+      ...list[0]!, rule: 'dependances-archivees', severity: 'mineur', line: 1, key: list.map((f) => f.key).sort().join('\n'),
+      title: `${list.length} bibliothèque${list.length > 1 ? 's' : ''} vulnérable${list.length > 1 ? 's' : ''} dans du code archivé`,
+      masked: names.slice(0, 4).join(', ') + (names.length > 4 ? '…' : ''),
+      why: 'Sans danger si ce code ne tourne plus nulle part. S\'il est encore en ligne quelque part, ces failles comptent vraiment.',
+      fix: ['Si ce code ne sert plus, supprime-le : Git garde l\'ancienne version.', `S'il tourne encore, vois le détail avec : aegis scan ${folder}`],
+    });
+  }
+  if (calmed) warnings.push('Le code rangé dans un dossier « archive » est supposé arrêté : ses problèmes de dépendances, de code et de Docker sont comptés comme mineurs.');
+  return kept;
 }
 
 interface Group { finding: Finding; ids: string[] }
@@ -79,8 +106,14 @@ function group(raw: RawFinding[], findings: Finding[]): Group[] {
   });
 }
 
-const byImportance = (a: Finding, b: Finding): number =>
+const byImportance = (a: Place, b: Place): number =>
   SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line);
+type Place = Pick<Finding, 'severity' | 'file' | 'line'>;
+
+const needs = (tool: ToolName, work: () => Promise<CheckOutput>) => async (): Promise<CheckOutput> => {
+  if (!isInstalled(tool)) throw new AegisError(`${TOOLS[tool].label} n'est pas installé`);
+  return work();
+};
 
 export async function scan(folder: string, options: ScanOptions = {}): Promise<ScanResult> {
   const begin = Date.now();
@@ -98,29 +131,40 @@ export async function scan(folder: string, options: ScanOptions = {}): Promise<S
   const tracked = set.isGit ? new Set((await git(root, ['ls-files', '-z', '--cached'])).split('\0')) : null;
 
   const raw: RawFinding[] = [];
-  const problems: Record<CheckId, string[]> = { secrets: [], donnees: [] };
-  options.onProgress?.('secrets');
-  if (!gitleaksInstalled()) problems.secrets.push('Gitleaks n\'est pas installé');
-  else try {
-    raw.push(...await scanGitleaks(root, set, options.history ?? false));
-  } catch (e) {
-    if (!(e instanceof AegisError)) throw e;
-    problems.secrets.push(e.message);
-  }
+  const problems: Record<CheckId, string[]> = { secrets: [], donnees: [], dependances: [], code: [], docker: [] };
+  const absent = new Set<CheckId>();
   if (options.history && !set.isGit) warnings.push('Ce dossier n\'est pas un dépôt Git : il n\'y a pas d\'historique à analyser.');
   if (existsSync(join(root, '.gitleaksignore'))) warnings.push('Le fichier .gitleaksignore de ce projet peut masquer certains secrets.');
 
+  /** Une vérification qui échoue est « incomplète » ; elle n'empêche pas les autres. */
+  const attempt = async (id: CheckId, work: () => Promise<CheckOutput>): Promise<void> => {
+    options.onProgress?.(id);
+    try {
+      const output = await work();
+      raw.push(...output.findings);
+      problems[id].push(...output.problems);
+      warnings.push(...output.notes ?? []);
+      if (!output.concerned) absent.add(id);
+    } catch (e) {
+      if (!(e instanceof AegisError)) throw e;
+      problems[id].push(e.message);
+    }
+  };
+  await attempt('secrets', needs('gitleaks', async () => ({ findings: await scanGitleaks(root, set, options.history ?? false), problems: [], concerned: true })));
   options.onProgress?.('donnees');
   for (const file of set.files) raw.push(...scanFile(file, config.data, tracked && tracked.has(file.path)));
+  await attempt('dependances', needs('trivy', () => scanDependencies(set)));
+  await attempt('code', needs('opengrep', () => scanCode(set)));
+  await attempt('docker', () => scanDocker(set, isInstalled('trivy')));
 
   const unread = set.tooLarge.length + set.unreadable.length;
-  if (unread) for (const list of Object.values(problems)) list.push(`${unread} fichier${unread > 1 ? 's' : ''} non lu${unread > 1 ? 's' : ''}`);
+  if (unread) for (const id of ['secrets', 'donnees'] as const) problems[id].push(`${unread} fichier${unread > 1 ? 's' : ''} non lu${unread > 1 ? 's' : ''}`);
   const off = Object.entries(config.data).filter(([, on]) => !on).map(([k]) => k);
   if (off.length) warnings.push(`Désactivé dans aegis.yaml : ${off.join(', ')}.`);
 
   const texts = new Map(set.files.filter((f) => raw.some((r) => r.file === f.path)).map((f) => [f.path, f.text.split('\n')]));
   const reasons = new Map(config.ignore.map((i) => [i.id, i.reason]));
-  const unique = dedupe(raw), published = publish(unique, texts);
+  const unique = dedupe(calmArchives(raw, warnings)), published = publish(unique, texts);
   const findings: Finding[] = [], ignored: Finding[] = [];
   for (const { finding, ids } of group(unique, published).sort((a, b) => byImportance(a.finding, b.finding))) {
     const id = ids.find((i) => reasons.has(i));
@@ -130,15 +174,15 @@ export async function scan(folder: string, options: ScanOptions = {}): Promise<S
   const stale = config.ignore.filter((i) => !published.some((f) => f.id === i.id));
   if (stale.length) warnings.push(`aegis.yaml ignore des problèmes qui n'existent plus : ${stale.map((i) => i.id).join(', ')}.`);
 
-  const checks = ([['secrets', 'Secrets'], ['donnees', 'Données sensibles']] as const).map(([id, name]): CheckResult => {
+  const checks = ([['secrets', 'Secrets'], ['donnees', 'Données sensibles'], ['dependances', 'Dépendances'], ['code', 'Code'], ['docker', 'Docker']] as const).map(([id, name]): CheckResult => {
     const count = findings.filter((f) => f.check === id).length;
     const reason = problems[id].join(', ');
-    return { id, name, count, state: reason ? 'non-verifie' : count ? 'problemes' : 'rien-trouve', ...(reason && { reason }) };
+    return { id, name, count, state: reason ? 'non-verifie' : count ? 'problemes' : absent.has(id) ? 'non-concerne' : 'rien-trouve', ...(reason && { reason }) };
   });
   return {
     version: 1, project: basename(root), root, date: new Date().toISOString(), durationMs: Date.now() - begin,
     files: { scanned: set.files.length, binary: set.binary, tooLarge: set.tooLarge, unreadable: set.unreadable, excluded: set.excluded },
     checks, findings, ignored, grade: gradeOf(findings), incomplete: checks.some((c) => c.state === 'non-verifie'),
-    warnings, notCovered: ['Dépendances', 'Code', 'Docker'],
+    warnings,
   };
 }
