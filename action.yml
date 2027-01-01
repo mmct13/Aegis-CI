@@ -1,0 +1,33 @@
+name: Aegis
+description: Cherche les secrets, les données sensibles et les failles d'un projet, et explique comment les corriger.
+inputs:
+  seuil:
+    description: Gravité qui fait échouer le contrôle (urgent, important ou mineur). Par défaut, celle de aegis.yaml.
+    default: ''
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 24
+        package-manager-cache: false
+    # Les outils changent avec Aegis, et la liste des failles est renouvelée chaque semaine.
+    - id: cle
+      shell: bash
+      run: echo "valeur=$(sha256sum "$GITHUB_ACTION_PATH/moteur/src/tools.ts" | cut -c1-16)-$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.aegis/outils
+          ~/.aegis/trivy/db
+        key: aegis-${{ runner.os }}-${{ runner.arch }}-${{ steps.cle.outputs.valeur }}
+    - name: Préparer Aegis
+      shell: bash
+      run: |
+        npm ci --prefix "$GITHUB_ACTION_PATH/moteur" --omit=dev --ignore-scripts --no-audit --no-fund
+        node "$GITHUB_ACTION_PATH/moteur/src/cli.ts" outils installer
+    - name: Analyser le projet
+      shell: bash
+      env:
+        SEUIL: ${{ inputs.seuil }}
+      run: node "$GITHUB_ACTION_PATH/moteur/src/cli.ts" scan "$GITHUB_WORKSPACE" --details --github --tolerer-partiel ${SEUIL:+--seuil "$SEUIL"}
