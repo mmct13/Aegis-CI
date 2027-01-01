@@ -5,7 +5,7 @@ import { DATA_KINDS, SEVERITIES, type Finding, type ScanResult } from '../../mot
 import type { Project, Settings } from './shared.ts';
 
 export interface Saved { projects: Project[]; settings: Settings }
-const empty = (): Saved => ({ projects: [], settings: { theme: 'sombre', without: [] } });
+const empty = (): Saved => ({ projects: [], settings: { theme: 'sombre', without: [], level: 'urgent' } });
 
 /** Lit les données de l'application. Un fichier abîmé est mis de côté, jamais écrasé. */
 export function load(path: string): { saved: Saved; notice?: string } {
@@ -15,7 +15,7 @@ export function load(path: string): { saved: Saved; notice?: string } {
     if (!Array.isArray(projects) || projects.some((p) => typeof p.id !== 'string' || typeof p.root !== 'string')) throw new Error();
     return { saved: {
       projects: projects.map((p) => ({ ...p, tech: p.tech ?? [], fixed: p.fixed ?? [], past: p.past ?? [] })),
-      settings: { theme: settings?.theme === 'clair' ? 'clair' : 'sombre', without: DATA_KINDS.filter((k) => settings?.without?.includes(k)) },
+      settings: { theme: settings?.theme === 'clair' ? 'clair' : 'sombre', without: DATA_KINDS.filter((k) => settings?.without?.includes(k)), level: SEVERITIES.find((s) => s === settings?.level) ?? 'urgent' },
     } };
   } catch {
     const aside = `${path}.abime-${Date.now()}`;

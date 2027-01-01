@@ -39,8 +39,8 @@ test('ignorer puis rouvrir recalcule la note', () => {
 });
 test('la liste des projets est gardée, et un fichier abîmé est mis de côté', () => {
   const path = join(temp, 'donnees', 'projets.json');
-  save(path, { projects: [project], settings: { theme: 'clair', without: ['emails'] } });
-  assert.deepEqual(load(path).saved, { projects: [project], settings: { theme: 'clair', without: ['emails'] } });
+  save(path, { projects: [project], settings: { theme: 'clair', without: ['emails'], level: 'important' } });
+  assert.deepEqual(load(path).saved, { projects: [project], settings: { theme: 'clair', without: ['emails'], level: 'important' } });
   writeFileSync(path, '{"projects": [');
   assert.match(load(path).notice!, /abime/);
   assert.ok(readdirSync(join(temp, 'donnees')).some((n) => n.includes('abime')));

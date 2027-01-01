@@ -1,30 +1,52 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, realpathSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { basename, join, relative, isAbsolute } from 'node:path';
+import { cpSync, existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, relative, isAbsolute } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session, shell, utilityProcess, type UtilityProcess } from 'electron';
-import { isInstalled, setIgnored, TOOL_NAMES, TOOLS, vulnerabilityListDate, DATA_KINDS } from '../../moteur/src/index.ts';
-import { ACTIONS, type Actions, type AppState, type Job, type Picked, type Project, type Step, type WorkerMessage } from './shared.ts';
+import { addWorkflow, githubState, guardSettings, guardState, home, installGuard, isInstalled, removeGuard, removeWorkflow, SEVERITIES, setIgnored, TOOL_NAMES, TOOLS, vulnerabilityListDate, DATA_KINDS } from '../../moteur/src/index.ts';
+import { ACTIONS, type Actions, type AppState, type GithubState, type GuardState, type Job, type Picked, type Project, type Step, type WorkerMessage } from './shared.ts';
 import { detectTech, load, markIgnored, markOpen, save, withResult } from './store.ts';
 
 // Les données vont à côté des outils, dans le dossier personnel, et y restent si l'application est désinstallée.
-const folder = process.env.AEGIS_DONNEES ?? join(process.env.AEGIS_HOME ?? join(homedir(), '.aegis'), 'application');
+const folder = process.env.AEGIS_DONNEES ?? join(home(), 'application');
 app.setPath('userData', folder);
 const file = join(folder, 'projets.json');
 if (!app.requestSingleInstanceLock()) app.exit();
 
+declare const __ACTION__: string;
+const action = process.env.AEGIS_ACTION ?? __ACTION__;
 const { saved, notice } = load(file);
 let window: BrowserWindow | undefined, picked: Picked | null = null;
 const jobs = new Map<string, Step>(), queue: string[] = [];
 let scanning: { id: string; child: UtilityProcess; stopped: boolean } | undefined, installing: UtilityProcess | undefined;
 let install: AppState['install'], installError: string | undefined, installStopped = false, hasVsCode = false, quitting = false;
 
+const protection = new Map<string, { guard: GuardState; github: GithubState }>();
+/** Relit l'état réel des projets : un hook ou un fichier peut avoir été changé ailleurs. */
+async function refreshProtection(): Promise<void> {
+  await Promise.all(saved.projects.map(async ({ id, root }) => {
+    if (!existsSync(root)) return void protection.delete(id);
+    const [guard, github] = await Promise.all([guardState(root), githubState(root, action)]).catch(() => ['sans-git', 'sans-github'] as const);
+    protection.set(id, { guard, github });
+  }));
+  publish();
+}
+/** Les commits utilisent une copie du moteur à un endroit fixe, qui survit au déplacement de l'application. */
+const guardCli = join(dirname(guardSettings()), 'app', 'aegis.mjs');
+function updateGuard(): void {
+  cpSync(join(import.meta.dirname, '../garde'), dirname(guardSettings()), { recursive: true });
+  saveGuardSettings();
+}
+function saveGuardSettings(): void {
+  mkdirSync(dirname(guardSettings()), { recursive: true });
+  writeFileSync(guardSettings(), JSON.stringify({ seuil: saved.settings.level, sans: saved.settings.without }));
+}
+
 function currentState(): AppState {
   const date = vulnerabilityListDate();
   return {
-    projects: saved.projects.map((p) => ({ ...p, missing: !existsSync(p.root) })), settings: saved.settings, jobs: Object.fromEntries(jobs),
+    projects: saved.projects.map((p) => ({ ...p, missing: !existsSync(p.root), ...protection.get(p.id) })), settings: saved.settings, jobs: Object.fromEntries(jobs),
     tools: TOOL_NAMES.map((name) => ({ name, label: TOOLS[name].label, role: TOOLS[name].role, version: TOOLS[name].version, ready: isInstalled(name) })),
-    hasVsCode, ...(date && { listDate: date.toISOString() }), ...(install && { install }), ...(installError && { installError }), ...(notice && { notice }),
+    canUseGithub: Boolean(action), hasVsCode, ...(date && { listDate: date.toISOString() }), ...(install && { install }), ...(installError && { installError }), ...(notice && { notice }),
   };
 }
 const publish = (): void => { if (window && !window.isDestroyed()) window.webContents.send('state', currentState()); };
@@ -96,7 +118,7 @@ const actions: { [K in keyof Actions]: (...args: Parameters<Actions[K]>) => Retu
     const root = realpathSync(path);
     return picked = { root, name: basename(root) || root, tech: detectTech(root), isGit: existsSync(join(root, '.git')), known: saved.projects.some((p) => p.root === root) };
   },
-  addPicked(history) {
+  async addPicked(history, guard) {
     if (!picked) throw new Error('Choisis d\'abord un dossier.');
     const { root, name, tech, isGit } = picked;
     picked = null;
@@ -104,6 +126,9 @@ const actions: { [K in keyof Actions]: (...args: Parameters<Actions[K]>) => Retu
     if (!project) saved.projects.push(project = { id: randomUUID(), root, name, tech, isGit, history: Boolean(history), fixed: [], past: [] });
     actions.scan(project.id);
     changed();
+    // Un projet qui gère déjà ses hooks est ajouté quand même : la page Protection explique quoi faire.
+    if (guard && isGit && await guardState(root) === 'inactive') { updateGuard(); await installGuard(root, guardCli); }
+    await refreshProtection();
     return project.id;
   },
   removeProject(id) {
@@ -112,6 +137,15 @@ const actions: { [K in keyof Actions]: (...args: Parameters<Actions[K]>) => Retu
     changed();
   },
   setHistory(id, on) { replace({ ...find(id), history: Boolean(on) }); changed(); },
+  async setGuard(id, on) {
+    const { root } = find(id);
+    if (on) { updateGuard(); await installGuard(root, guardCli); } else await removeGuard(root);
+    await refreshProtection();
+  },
+  async setGithub(id, on) {
+    await (on ? addWorkflow(find(id).root, action) : removeWorkflow(find(id).root));
+    await refreshProtection();
+  },
   scan(id) {
     find(id);
     if (jobs.has(id)) return;
@@ -144,8 +178,9 @@ const actions: { [K in keyof Actions]: (...args: Parameters<Actions[K]>) => Retu
     if (hasVsCode) await shell.openExternal(`vscode://file/${path.replaceAll('\\', '/').split('/').map(encodeURIComponent).join('/').replace('%3A', ':')}:${f.line}`);
     else shell.showItemInFolder(path);
   },
-  saveSettings({ theme, without }) {
-    saved.settings = { theme: theme === 'clair' ? 'clair' : 'sombre', without: DATA_KINDS.filter((k) => without.includes(k)) };
+  saveSettings({ theme, without, level }) {
+    saved.settings = { theme: theme === 'clair' ? 'clair' : 'sombre', without: DATA_KINDS.filter((k) => without.includes(k)), level: SEVERITIES.find((s) => s === level) ?? 'urgent' };
+    saveGuardSettings();
     nativeTheme.themeSource = theme === 'clair' ? 'light' : 'dark';
     changed();
   },
@@ -194,6 +229,9 @@ void app.whenReady().then(() => {
     return (actions[name] as (...a: unknown[]) => unknown)(...args);
   });
   // Un projet sur un disque débranché doit apparaître comme tel au retour sur la fenêtre.
-  app.on('browser-window-focus', publish);
+  app.on('browser-window-focus', () => void refreshProtection());
   open();
+  // Une nouvelle version de l'application met aussi à jour la copie utilisée par les commits.
+  if (existsSync(guardCli)) updateGuard();
+  void refreshProtection();
 });
