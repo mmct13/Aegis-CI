@@ -13,7 +13,9 @@ npm run build && npm test
 
 - Le tout premier lancement télécharge Electron. Les outils d'analyse s'installent ensuite depuis l'accueil.
 - La liste des projets et les derniers résultats sont gardés dans `~/.aegis/application/projets.json`. Les valeurs sensibles y sont masquées.
-- Tes projets sont seulement lus. Une exception : « Ignorer ce problème » écrit ta raison dans le fichier `aegis.yaml` du projet.
+- Ton code n'est jamais modifié. Aegis écrit dans un projet seulement quand tu le demandes : ta raison d'ignorer un problème dans `aegis.yaml`, la protection dans `.git/hooks/pre-commit`, et le contrôle GitHub dans `.github/workflows/aegis.yml`.
+- La protection des commits utilise une copie du moteur, dans `~/.aegis/garde`. Elle marche même quand l'application est fermée, mais demande Node.js.
+- « Ajouter à GitHub » reste grisé tant que le dernier commit du moteur n'est pas sur GitHub.
 - La fenêtre n'a aucun accès à Internet. Seuls les outils et la liste des failles sont téléchargés, quand tu le demandes.
 
 | Fichier | Rôle |

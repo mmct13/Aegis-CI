@@ -5,7 +5,7 @@ const api = (window as unknown as { aegis: Api }).aegis;
 type Project = AppState['projects'][number];
 type Status = 'open' | 'ignored' | 'fixed';
 type View =
-  | { name: 'home' } | { name: 'settings' }
+  | { name: 'home' } | { name: 'guard' } | { name: 'settings' }
   | { name: 'add'; picked: Picked | null }
   | { name: 'scan'; project: string }
   | { name: 'list'; project: string; severity: Severity | 'all'; status: Status }
@@ -76,6 +76,7 @@ export function App() {
   const tabs: [string, string, View, boolean][] = [
     ['Accueil', '', { name: 'home' }, view.name === 'home'],
     ['Problèmes', String(count), openList(), view.name === 'list' || view.name === 'issue'],
+    ['Protection', '', { name: 'guard' }, view.name === 'guard'],
     ['Réglages', '', { name: 'settings' }, view.name === 'settings'],
   ];
   return (
@@ -98,6 +99,7 @@ export function App() {
         {view.name === 'scan' && project && <Scan project={project} step={state.jobs[project.id]} go={go} act={act} />}
         {view.name === 'list' && <List state={state} view={view} go={go} act={act} setHistory={setHistory} />}
         {view.name === 'issue' && project && <Issue key={view.finding.id} project={project} step={state.jobs[project.id]} known={view.finding} vsCode={state.hasVsCode} back={() => go(view.from)} />}
+        {view.name === 'guard' && <Guard state={state} go={go} act={act} />}
         {view.name === 'settings' && <SettingsPage state={state} act={act} set={saveSettings} />}
       </main>
     </div>
@@ -181,22 +183,22 @@ function Home({ state, go, act }: { state: AppState; go: Go; act: (w: Promise<un
 }
 
 function Add({ state, picked, go, act }: { state: AppState; picked: Picked | null; go: Go; act: (w: Promise<unknown>) => void }) {
-  const [history, setHistory] = useState(true);
+  const [history, setHistory] = useState(true), [guard, setGuard] = useState(true);
   const pick = (): void => act(api.pickFolder().then((p) => { if (p) go({ name: 'add', picked: p }); }));
   return <>
     <Title>Ajouter un projet</Title>
     <section className="card pad" style={{ maxWidth: 720 }}>
       <div className="stack">
         <h2>Dossier du projet</h2>
-        {picked ? <p className="m break">{picked.root}</p> : <p className="mut">Choisis le dossier principal, celui qui contient tout le projet. Aegis le lit sans rien y changer.</p>}
+        {picked ? <p className="m break">{picked.root}</p> : <p className="mut">Choisis le dossier principal, celui qui contient tout le projet. Ton code ne sera pas modifié.</p>}
         <div><button className={picked ? 'ghost' : 'primary'} onClick={pick}>{picked ? 'Choisir un autre dossier' : 'Choisir un dossier'}</button></div>
       </div>
       {picked && <>
         <div className="stack"><h2>Ce qu’Aegis reconnaît</h2><p>{picked.tech.length ? `${picked.tech.join(', ')}.` : 'Aucune technologie connue à la racine.'} Les vérifications adaptées sont choisies automatiquement.</p></div>
         {picked.known ? <p className="yel">Ce projet est déjà dans ta liste. Il sera simplement analysé à nouveau.</p>
-          : picked.isGit && <label className="check"><input type="checkbox" checked={history} onChange={(e) => setHistory(e.target.checked)} /><span>Chercher aussi les mots de passe oubliés dans les anciens commits</span></label>}
+          : picked.isGit && <div><label className="check"><input type="checkbox" checked={guard} onChange={(e) => setGuard(e.target.checked)} /><span>Bloquer les commits dangereux dans ce projet</span></label><label className="check"><input type="checkbox" checked={history} onChange={(e) => setHistory(e.target.checked)} /><span>Chercher aussi les mots de passe oubliés dans les anciens commits</span></label></div>}
         {!toolsReady(state) && <p className="yel">Les outils ne sont pas tous installés : l’analyse sera incomplète.</p>}
-        <div className="row"><button className="primary" onClick={() => act(api.addPicked(picked.isGit && history).then((id) => go({ name: 'scan', project: id })))}>{picked.known ? 'Analyser' : 'Ajouter et analyser'}</button><button className="ghost" onClick={() => go({ name: 'home' })}>Annuler</button></div>
+        <div className="row"><button className="primary" onClick={() => act(api.addPicked(picked.isGit && history, !picked.known && guard).then((id) => go({ name: 'scan', project: id })))}>{picked.known ? 'Analyser' : 'Ajouter et analyser'}</button><button className="ghost" onClick={() => go({ name: 'home' })}>Annuler</button></div>
       </>}
     </section>
   </>;
@@ -324,6 +326,34 @@ function Issue({ project, step, known, vsCode, back }: { project: Project; step?
   </>;
 }
 
+const LEVEL: Record<Severity, string> = { urgent: 'Seuls les problèmes urgents arrêtent un commit.', important: 'Les problèmes urgents et importants arrêtent un commit.', mineur: 'Tout problème arrête un commit.' };
+
+function Guard({ state, go, act }: { state: AppState; go: Go; act: (w: Promise<unknown>) => void }) {
+  return <>
+    <div className="stack"><Title>Protection</Title><p className="prose mut">Aegis peut vérifier ton code au moment du commit, puis une seconde fois sur GitHub. Seuls les problèmes que tu viens d’ajouter bloquent un commit.</p></div>
+    {!state.projects.length ? <section className="card pad"><p>Ajoute un projet pour le protéger.</p><div><button className="primary" onClick={() => go({ name: 'add', picked: null })}>Choisir un projet</button></div></section> : (
+      <section className="card list">{state.projects.map((p) => {
+        const on = p.guard === 'active', can = on || p.guard === 'inactive';
+        const guardText = p.missing ? 'Dossier introuvable' : p.guard === 'sans-git' ? 'Pas de dépôt Git' : p.guard === 'autre' ? 'Géré par un autre outil' : on ? 'Commits dangereux bloqués' : 'Commits non vérifiés';
+        return <div key={p.id} className="guard">
+          <span className="m break" style={{ flex: '1 1 180px', fontWeight: 700, fontSize: 16 }}>{p.name}</span>
+          <button className="switch" role="switch" aria-checked={on} aria-label={`Bloquer les commits dangereux de ${p.name}`} disabled={!can || p.missing} onClick={() => act(api.setGuard(p.id, !on))}><span aria-hidden="true"><i /></span><span>{guardText}</span></button>
+          <div style={{ flex: '0 1 230px' }}>{p.missing || p.guard === 'sans-git' ? null : p.github === 'sans-github' ? <span className="mut small">Pas relié à GitHub</span> : p.github === 'autre' ? <span className="mut small">aegis.yml existe déjà</span>
+            : p.github === 'pret' ? <div className="stack" style={{ gap: 4 }}><span className="strong ok">Contrôle GitHub prêt</span><button className="ghost" aria-label={`Retirer le contrôle GitHub de ${p.name}`} onClick={() => act(api.setGithub(p.id, false))}>Retirer</button></div>
+              : <button className="ghost" style={{ width: '100%' }} disabled={!state.canUseGithub} aria-label={`${p.github === 'ancien' ? 'Mettre à jour' : 'Ajouter'} le contrôle GitHub de ${p.name}`} onClick={() => act(api.setGithub(p.id, true))}>{p.github === 'ancien' ? 'Mettre à jour GitHub' : 'Ajouter à GitHub'}</button>}</div>
+          {p.guard === 'autre' && <p className="small mut" style={{ flex: '1 1 100%' }}>Ce projet lance déjà ses propres vérifications, par exemple avec husky. Ajoute-lui la commande <code className="m">node ~/.aegis/garde/app/aegis.mjs garde</code>, après avoir protégé au moins un autre projet.</p>}
+        </div>;
+      })}</section>
+    )}
+    {!state.canUseGithub ? <p className="alert">Le contrôle GitHub sera disponible quand cette version d’Aegis sera en ligne. GitHub doit pouvoir la télécharger.</p>
+      : <p className="prose small mut">« Ajouter à GitHub » crée le fichier .github/workflows/aegis.yml dans le projet. Il prend effet quand tu l’enregistres et que tu l’envoies. Le contrôle regarde alors tout le projet, pas seulement les nouveautés.</p>}
+    <section className="stack" style={{ gap: 12 }}>
+      <h2>Ce que tu verras si un commit est bloqué</h2>
+      <pre className="m terminal" tabIndex={0}>{'> git commit -m "ajout du paiement"\n\n'}<b>Commit bloqué : 1 problème</b>{'\n\nUne clé de paiement Stripe est écrite en clair\n  config/paiement.php, ligne 14  (\'cle\' => \'sk_live_••••••••\')\n  Désactive cet accès chez le service concerné et crée-en un nouveau.'}</pre>
+    </section>
+  </>;
+}
+
 function SettingsPage({ state, act, set }: { state: AppState; act: (w: Promise<unknown>) => void; set: (next: Partial<Settings>) => void }) {
   const { settings } = state;
   const age = state.listDate ? days(state.listDate) : 0;
@@ -331,7 +361,10 @@ function SettingsPage({ state, act, set }: { state: AppState; act: (w: Promise<u
     <Title>Réglages</Title>
     <div className="grid wide">
       <div className="stack" style={{ gap: 24 }}>
-      <section className="card pad"><h2>Apparence</h2><div className="row" style={{ gap: 8 }}>{([['sombre', 'Sombre'], ['clair', 'Clair']] as const).map(([id, label]) => <button key={id} className="choice" style={{ flex: 1 }} aria-pressed={settings.theme === id} onClick={() => set({ theme: id })}>{label}</button>)}</div></section>
+      <section className="card pad"><h2>Apparence</h2><div className="row" role="group" aria-label="Apparence" style={{ gap: 8 }}>{([['sombre', 'Sombre'], ['clair', 'Clair']] as const).map(([id, label]) => <button key={id} className="choice" style={{ flex: 1 }} aria-pressed={settings.theme === id} onClick={() => set({ theme: id })}>{label}</button>)}</div>
+        <h2>Bloquer un commit dès</h2>
+        <div className="row" role="group" aria-label="Bloquer un commit dès" style={{ gap: 8 }}>{SEVERITIES.map((s) => <button key={s} className="choice" style={{ flex: '1 1 110px' }} aria-pressed={settings.level === s} onClick={() => set({ level: s })}>{LABEL[s]}</button>)}</div>
+        <p className="mut small">{LEVEL[settings.level]} Un projet peut choisir son propre niveau avec « seuil » dans aegis.yaml.</p></section>
       <section className="card pad">
         <h2>Outils d’analyse</h2>
         {state.tools.map((t) => <div key={t.name} className="row between" style={{ gap: '4px 16px' }}><span><strong>{t.label}</strong> {t.version} : {t.role}</span><span className={`strong ${t.ready ? 'ok' : 'yel'}`}>{t.ready ? 'Prêt' : 'Absent'}</span></div>)}

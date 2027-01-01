@@ -1,9 +1,9 @@
 /** Pilote la vraie application, avec les vrais outils. Construire avant : npm run build. Photos dans AEGIS_PHOTOS s'il est défini. */
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { _electron, type ElectronApplication, type Page } from 'playwright-core';
@@ -13,7 +13,7 @@ let app: ElectronApplication, page: Page;
 const photo = async (name: string): Promise<void> => { if (process.env.AEGIS_PHOTOS) await page.screenshot({ path: join(process.env.AEGIS_PHOTOS, `${name}.png`), fullPage: true }); };
 const button = (name: string | RegExp) => page.getByRole('button', { name });
 async function launch(): Promise<void> {
-  app = await _electron.launch({ timeout: 20_000, executablePath: createRequire(import.meta.url)('electron') as string, args: [join(import.meta.dirname, '..')], env: { ...process.env as Record<string, string>, AEGIS_DONNEES: join(temp, 'donnees') } });
+  app = await _electron.launch({ timeout: 20_000, executablePath: createRequire(import.meta.url)('electron') as string, args: [join(import.meta.dirname, '..')], env: { ...process.env as Record<string, string>, AEGIS_HOME: join(temp, 'maison'), AEGIS_ACTION: `compte/depot@${'a'.repeat(40)}` } });
   page = await app.firstWindow();
   page.setDefaultTimeout(20_000);
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
@@ -27,9 +27,19 @@ before(async () => {
   writeFileSync(join(root, 'docker-compose.yml'), 'services:\n  db:\n    image: postgres:17\n    ports: ["5432:5432"]\n');
   writeFileSync(join(root, 'Dockerfile'), 'FROM node:24-alpine\nCOPY . /app\n');
   execFileSync('git', ['init', '-q'], { cwd: root });
+  execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/compte/boutique.git'], { cwd: root });
+  // Les vrais outils, mais un dossier Aegis à part : les réglages de l'ordinateur ne bougent pas.
+  const real = process.env.AEGIS_HOME ?? join(homedir(), '.aegis');
+  mkdirSync(join(temp, 'maison'));
+  for (const name of ['outils', 'trivy']) symlinkSync(join(real, name), join(temp, 'maison', name), 'junction');
   await launch();
 });
-after(async () => { await app?.close(); rmSync(temp, { recursive: true, force: true, maxRetries: 5 }); });
+after(async () => {
+  await app?.close();
+  // Retire les liens d'abord, pour que l'effacement ne puisse pas suivre les vrais outils.
+  for (const name of ['outils', 'trivy']) if (existsSync(join(temp, 'maison', name))) unlinkSync(join(temp, 'maison', name));
+  rmSync(temp, { recursive: true, force: true, maxRetries: 5 });
+});
 
 test('ajouter un projet et l\'analyser', async () => {
   await page.getByRole('heading', { name: 'Ajoute ton premier projet' }).waitFor();
@@ -74,6 +84,31 @@ test('ignorer demande une raison, et se retrouve dans aegis.yaml', async () => {
   assert.match(readFileSync(join(root, 'aegis.yaml'), 'utf8'), /raison: base de développement/);
   await button('Rouvrir').click();
   await button('Ignorer ce problème').waitFor();
+});
+test('la protection bloque un vrai commit, lancé hors de l\'application', async () => {
+  const commit = () => spawnSync('git', ['-c', 'user.name=a', '-c', 'user.email=a@example.com', '-c', 'commit.gpgsign=false', 'commit', '-m', 'x'], { cwd: root, encoding: 'utf8' });
+  await button('Protection').click();
+  const guard = page.getByRole('switch', { name: /boutique/ });
+  await page.getByText('Commits dangereux bloqués').waitFor();
+  await button('Ajouter le contrôle GitHub de boutique').click();
+  await page.getByText('Contrôle GitHub prêt').waitFor();
+  assert.match(readFileSync(join(root, '.github/workflows/aegis.yml'), 'utf8'), /uses: compte\/depot@a{40}/);
+  await photo('14-protection');
+  writeFileSync(join(root, 'faille.php'), '<?php\nmysqli_query($db, "SELECT * FROM t WHERE nom = \'" . $_GET[\'q\'] . "\'");\n');
+  execFileSync('git', ['add', '-A'], { cwd: root });
+  const blocked = commit();
+  assert.equal(blocked.status, 1, blocked.stderr);
+  assert.match(blocked.stderr, /Commit bloqué : 1 problème/);
+  await guard.click();
+  await page.getByText('Commits non vérifiés').waitFor();
+  assert.ok(!existsSync(join(root, '.git/hooks/pre-commit')));
+  await guard.click();
+  await page.getByText('Commits dangereux bloqués').waitFor();
+  rmSync(join(root, 'faille.php'));
+  execFileSync('git', ['add', '-A'], { cwd: root });
+  const fine = commit();
+  assert.equal(fine.status, 0, fine.stderr);
+  assert.match(fine.stderr, /rien de dangereux ajouté/);
 });
 test('arrêter une analyse ne perd pas l\'ancien résultat', async () => {
   await button('Accueil').click();
