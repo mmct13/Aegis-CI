@@ -2,7 +2,7 @@
   "name": "aegis-ci",
   "version": "0.2.0",
   "private": true,
-  "description": "Moteur et ligne de commande d'Aegis : repère les secrets et les données sensibles dans un projet",
+  "description": "Moteur et ligne de commande d'Aegis : trouve ce qui est dangereux dans un projet et explique comment le corriger",
   "license": "MIT",
   "type": "module",
   "bin": {
@@ -10,7 +10,8 @@
   },
   "exports": "./dist/index.js",
   "files": [
-    "dist"
+    "dist",
+    "regles"
   ],
   "engines": {
     "node": ">=24"

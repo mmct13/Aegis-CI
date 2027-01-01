@@ -4,7 +4,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
-import { gitleaksInstalled } from '../src/gitleaks.ts';
+import { isInstalled, TOOL_NAMES, vulnerabilityListDate } from '../src/tools.ts';
 import { VALUES } from './projet-piege.ts';
 
 const temp = mkdtempSync(join(tmpdir(), 'aegis-test-'));
@@ -16,7 +16,7 @@ const project = (name: string, files: Record<string, string>): string => {
   return join(temp, name);
 };
 after(() => rmSync(temp, { recursive: true, force: true }));
-assert.ok(gitleaksInstalled(), 'Gitleaks est nécessaire aux tests : npm run aegis outils installer');
+assert.ok(TOOL_NAMES.every(isInstalled) && vulnerabilityListDate(), 'Les outils sont nécessaires aux tests : npm run aegis outils installer');
 
 describe('commande', { concurrency: 4 }, () => {
   test('ignorer un problème exige une raison, et survit à un déplacement de ligne', async () => {

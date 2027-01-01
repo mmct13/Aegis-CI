@@ -1,12 +1,13 @@
 # Moteur d'Aegis
 
-Trouve les secrets et les données sensibles oubliés dans un projet, sans rien envoyer en ligne. L'interface graphique utilisera ce même moteur.
+Trouve ce qui est dangereux dans un projet et explique comment le corriger. Ton code reste sur ton ordinateur. L'interface graphique utilisera ce même moteur.
 
 Il faut Node.js 24 ou plus récent, et Git.
 
 ```bash
 npm install
-npm run aegis -- outils installer   # télécharge Gitleaks (8 Mo, version et empreinte fixées)
+npm run aegis -- outils installer   # une seule fois : 265 Mo à télécharger sous Windows, 2,3 Go sur le disque
+npm run aegis -- outils actualiser  # met à jour la liste des failles connues (160 Mo)
 npm run aegis -- scan ../mon-projet --details
 npm run demo                        # analyse un projet piégé exprès
 npm test
@@ -18,14 +19,20 @@ npm test
 |---|---|
 | Secrets | Règles de Gitleaks, mots de passe écrits en clair, connexions aux bases, clés privées, fichiers `.env` mal protégés. Avec `--historique`, les anciens commits aussi. |
 | Données sensibles | Cartes bancaires (Luhn), IBAN (clé officielle, UEMOA comprise), téléphones avec indicatif, listes d'e-mails. |
+| Dépendances | Failles publiques des bibliothèques, avec la version à installer (Trivy). Il faut un fichier de versions exactes, comme `package-lock.json` ou `composer.lock`. |
+| Code | Injections SQL, commandes, pages piégées, fichiers choisis par le visiteur, mots de passe mal protégés… en JavaScript, TypeScript, PHP et Python. Les règles sont dans `regles/`, le moteur est Opengrep. |
+| Docker | Droits trop larges, secrets dans l'image, base ouverte au réseau. `Dockerfile` et fichiers compose. |
 
-Les dépendances, le code et Docker ne sont **pas encore** vérifiés.
+- Les outils ont une version et une empreinte fixées. Un téléchargement coupé reprend où il s'est arrêté.
+- Seuls les outils et la liste des failles sont téléchargés. Rien sur tes projets n'est envoyé.
 
 - Les valeurs trouvées sont toujours masquées, y compris en JSON.
 - Une vérification qui n'a pas pu se faire est « incomplète », et la commande renvoie 2, jamais 0.
 - Dans un dépôt Git, les fichiers listés dans `.gitignore` ne sont pas analysés.
 
-Limites connues : les numéros de téléphone sans indicatif (`07 08 …`) ne sont pas signalés, car ils ressemblent trop à d'autres nombres. Les e-mails ne le sont qu'à partir de trois dans un fichier. Les cartes de test et les IBAN d'exemple publics sont ignorés. Le contenu des fichiers binaires (Excel, PDF, archives) n'est pas lu.
+Limites connues : les bibliothèques qui servent seulement au développement ne sont pas vérifiées. Le code écrit dans un autre langage (Dart, Java, Vue…) est annoncé comme non vérifié. Les règles de code suivent une donnée à l'intérieur d'un même fichier seulement : un résultat vide ne prouve pas que le code est sans faille. Dans un dossier `archive`, les problèmes de dépendances, de code et de Docker sont « mineurs ».
+
+Les numéros de téléphone sans indicatif (`07 08 …`) ne sont pas signalés, car ils ressemblent trop à d'autres nombres. Les e-mails ne le sont qu'à partir de trois dans un fichier. Les cartes de test et les IBAN d'exemple publics sont ignorés. Le contenu des fichiers binaires (Excel, PDF, archives) n'est pas lu.
 
 ## Réglages : `aegis.yaml`, à la racine du projet analysé
 

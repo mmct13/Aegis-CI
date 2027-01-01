@@ -1,8 +1,8 @@
 export const SEVERITIES = ['urgent', 'important', 'mineur'] as const;
 export type Severity = (typeof SEVERITIES)[number];
 
-export type CheckId = 'secrets' | 'donnees';
-export type Category = 'Secret' | 'Donnée bancaire' | 'Donnée personnelle';
+export type CheckId = 'secrets' | 'donnees' | 'dependances' | 'code' | 'docker';
+export type Category = 'Secret' | 'Donnée bancaire' | 'Donnée personnelle' | 'Dépendance' | 'Code' | 'Docker';
 
 /** Résultat brut d'une vérification. `secrets` contient les valeurs en clair : il ne doit jamais sortir du moteur. */
 export interface RawFinding {
@@ -18,6 +18,10 @@ export interface RawFinding {
   masked: string;
   /** Renseigné quand le secret n'existe plus que dans l'historique Git. */
   commit?: string;
+  /** Remplace la ligne de code dans l'identifiant, quand elle ne dit pas tout. */
+  key?: string;
+  why?: string;
+  fix?: string[];
 }
 
 /** Problème présenté à l'utilisateur : aucune valeur sensible en clair. */
@@ -40,8 +44,8 @@ export interface Finding {
   ignoredBecause?: string;
 }
 
-/** `non-verifie` n'est jamais un succès : la vérification n'a pas pu se faire, ou pas entièrement. */
-export type CheckState = 'rien-trouve' | 'problemes' | 'non-verifie';
+/** `non-concerne` : le projet ne contient rien de ce genre. `non-verifie` n'est jamais un succès : la vérification n'a pas pu se faire, ou pas entièrement. */
+export type CheckState = 'rien-trouve' | 'problemes' | 'non-verifie' | 'non-concerne';
 
 export interface CheckResult {
   id: CheckId;
@@ -65,8 +69,6 @@ export interface ScanResult {
   /** Vrai si au moins une vérification n'a pas pu être menée à bien. */
   incomplete: boolean;
   warnings: string[];
-  /** Ce qu'Aegis ne sait pas encore vérifier. */
-  notCovered: string[];
 }
 
 /** Erreur attendue, affichée telle quelle à l'utilisateur. */

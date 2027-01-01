@@ -3,3 +3,5 @@ seuil: important
 exclure:
   # Ces tests contiennent de faux mots de passe et de faux numéros, écrits exprès.
   - moteur/test/*.test.ts
+  # Exemples de code dangereux, pour vérifier les règles.
+  - moteur/test/code/**

@@ -4,8 +4,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { gitleaksInstalled } from '../src/gitleaks.ts';
 import { scan } from '../src/scan.ts';
+import { isInstalled, TOOL_NAMES, vulnerabilityListDate } from '../src/tools.ts';
 import type { ScanResult } from '../src/types.ts';
 import { createTrappedProject, TRAPS, VALUES } from './projet-piege.ts';
 
@@ -16,7 +16,7 @@ const aegis = (args: string[]): { status: number | null; stdout: string; stderr:
 let result: ScanResult, output: string;
 
 before(() => {
-  assert.ok(gitleaksInstalled(), 'Gitleaks est nécessaire aux tests : npm run aegis outils installer');
+  assert.ok(TOOL_NAMES.every(isInstalled) && vulnerabilityListDate(), 'Les outils sont nécessaires aux tests : npm run aegis outils installer');
   createTrappedProject(root);
   const json = aegis(['scan', root, '--historique', '--json']);
   assert.equal(json.status, 1, json.stderr);
