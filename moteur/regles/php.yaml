@@ -1,0 +1,268 @@
+rules:
+  - id: php-injection-sql
+    languages: [php]
+    severity: ERROR
+    mode: taint
+    message: x
+    metadata:
+      gravite: urgent
+      titre: Une donnée reçue de l'extérieur est collée dans une requête SQL
+      pourquoi: En tapant du SQL dans ce champ, un visiteur peut lire, modifier ou effacer la base. C'est une injection SQL.
+      corriger:
+        - "N'assemble jamais la requête avec du texte reçu."
+        - "Avec Laravel : DB::table('clients')->where('nom', $nom)->get()."
+        - "En PHP simple : $db->prepare('… where nom = ?') puis execute([$nom])."
+    pattern-sources: &sources-php
+      - pattern: '$_GET'
+      - pattern: '$_POST'
+      - pattern: '$_REQUEST'
+      - pattern: '$_COOKIE'
+      - pattern: $request->input(...)
+      - pattern: $request->query(...)
+      - pattern: $request->get(...)
+      - pattern: $request->post(...)
+      - pattern: request(...)
+      - patterns:
+          - pattern: $request->$CHAMP
+          - pattern-not: $request->$CHAMP(...)
+    pattern-sanitizers: &nombres-php
+      - pattern: intval(...)
+      - pattern: (int)$X
+      - pattern: (float)$X
+      - pattern: mysqli_real_escape_string(...)
+      - pattern: $X->real_escape_string(...)
+      - pattern: $X->quote(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: mysqli_query($C, $Q, ...)
+              - pattern: pg_query($C, $Q)
+              - pattern: $DB->query($Q, ...)
+              - pattern: $DB->exec($Q)
+              - pattern: $DB->prepare($Q, ...)
+              - pattern: DB::select($Q, ...)
+              - pattern: DB::statement($Q, ...)
+              - pattern: DB::insert($Q, ...)
+              - pattern: DB::update($Q, ...)
+              - pattern: DB::delete($Q, ...)
+              - pattern: DB::unprepared($Q)
+              - pattern: DB::raw($Q)
+              - pattern: $X->whereRaw($Q, ...)
+              - pattern: $X->orderByRaw($Q, ...)
+              - pattern: $X->selectRaw($Q, ...)
+              - pattern: $X->havingRaw($Q, ...)
+          - focus-metavariable: $Q
+
+  - id: php-commande
+    languages: [php]
+    severity: ERROR
+    mode: taint
+    message: x
+    metadata:
+      gravite: urgent
+      titre: Une donnée reçue de l'extérieur sert à lancer une commande
+      pourquoi: Un visiteur peut ajouter sa propre commande et prendre le contrôle du serveur.
+      corriger:
+        - "Entoure chaque valeur avec escapeshellarg()."
+        - "Mieux : évite la commande et utilise une fonction PHP équivalente."
+    pattern-sources: *sources-php
+    pattern-sanitizers:
+      - pattern: escapeshellarg(...)
+      - pattern: intval(...)
+      - pattern: (int)$X
+    pattern-sinks:
+      - pattern: exec(...)
+      - pattern: shell_exec(...)
+      - pattern: system(...)
+      - pattern: passthru(...)
+      - pattern: popen(...)
+      - pattern: proc_open(...)
+
+  - id: php-page-piegee
+    languages: [php]
+    severity: WARNING
+    mode: taint
+    message: x
+    metadata:
+      gravite: important
+      titre: Une donnée reçue de l'extérieur est affichée sans protection
+      pourquoi: Un lien piégé peut exécuter du code dans la page et voler la session du visiteur. C'est une faille XSS.
+      corriger:
+        - "Entoure la valeur avec htmlspecialchars($valeur)."
+        - "Dans une vue Blade, écris {{ $valeur }}."
+    pattern-sources:
+      - pattern: '$_GET'
+      - pattern: '$_POST'
+      - pattern: '$_REQUEST'
+      - pattern: '$_COOKIE'
+    pattern-sanitizers:
+      - pattern: htmlspecialchars(...)
+      - pattern: htmlentities(...)
+      - pattern: strip_tags(...)
+      - pattern: urlencode(...)
+      - pattern: json_encode(...)
+      - pattern: intval(...)
+      - pattern: (int)$X
+      - pattern: e(...)
+      - pattern: count(...)
+      - pattern: isset(...)
+    pattern-sinks:
+      - pattern: echo ...;
+      - pattern: print(...)
+
+  - id: php-fichier
+    languages: [php]
+    severity: ERROR
+    mode: taint
+    message: x
+    metadata:
+      gravite: urgent
+      titre: Une donnée reçue de l'extérieur choisit le fichier à ouvrir
+      pourquoi: Un visiteur peut lire d'autres fichiers du serveur, comme .env, ou faire exécuter le sien.
+      corriger:
+        - "Choisis le fichier dans une liste fixe écrite dans le code."
+        - "À défaut, ne garde que le nom avec basename()."
+    pattern-sources: *sources-php
+    pattern-sanitizers:
+      - pattern: basename(...)
+      - pattern: intval(...)
+      - pattern: (int)$X
+    pattern-sinks:
+      - pattern: include $F;
+      - pattern: include_once $F;
+      - pattern: require $F;
+      - pattern: require_once $F;
+      - pattern: file_get_contents(...)
+      - pattern: readfile(...)
+      - pattern: fopen(...)
+      - pattern: unlink(...)
+
+  - id: php-unserialize
+    languages: [php]
+    severity: ERROR
+    mode: taint
+    message: x
+    metadata:
+      gravite: urgent
+      titre: Une donnée reçue de l'extérieur est transformée en objet PHP
+      pourquoi: Avec unserialize, un texte bien choisi peut faire exécuter du code au serveur.
+      corriger:
+        - "Utilise json_encode et json_decode à la place."
+    pattern-sources: *sources-php
+    pattern-sinks:
+      - pattern: unserialize(...)
+
+  - id: php-eval
+    languages: [php]
+    severity: WARNING
+    message: x
+    metadata:
+      gravite: important
+      titre: Du texte est exécuté comme du code
+      pourquoi: eval exécute tout ce qu'on lui donne. Une valeur modifiée par un visiteur devient du code.
+      corriger:
+        - "Remplace eval par une fonction, ou par un tableau qui associe chaque nom à une fonction."
+    patterns:
+      - pattern: eval($X)
+      - pattern-not: eval("...")
+
+  - id: php-envoi-fichier
+    languages: [php]
+    severity: ERROR
+    mode: taint
+    message: x
+    metadata:
+      gravite: important
+      titre: Un fichier envoyé garde le nom choisi par le visiteur
+      pourquoi: Un visiteur peut envoyer un fichier .php, puis l'ouvrir pour prendre le contrôle du site.
+      corriger:
+        - "Donne un nouveau nom au fichier et n'accepte qu'une liste d'extensions."
+        - "Range les fichiers hors du dossier public."
+    pattern-sources:
+      - pattern: '$_FILES[...]["name"]'
+      - pattern: $F->getClientOriginalName()
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: move_uploaded_file($A, $B)
+              - pattern: $X->move($A, $B)
+              - pattern: $X->storeAs($A, $B, ...)
+          - focus-metavariable: $B
+
+  - id: php-hachage
+    languages: [php]
+    severity: WARNING
+    message: x
+    metadata:
+      gravite: important
+      titre: Un mot de passe est protégé par une méthode dépassée
+      pourquoi: MD5 et SHA1 se calculent des milliards de fois par seconde. Si la base fuit, les mots de passe seront retrouvés.
+      corriger:
+        - "Utilise password_hash() pour enregistrer et password_verify() pour vérifier."
+        - "Avec Laravel : Hash::make() et Hash::check()."
+    patterns:
+      - pattern-either:
+          - pattern: md5($P)
+          - pattern: sha1($P)
+          - pattern: hash($A, $P)
+      - metavariable-regex: { metavariable: $P, regex: (?i).*(password|passwd|motdepasse|mot_de_passe|mdp|passe).* }
+
+  - id: php-tls
+    languages: [php]
+    severity: WARNING
+    message: x
+    metadata:
+      gravite: important
+      titre: La vérification des certificats est désactivée
+      pourquoi: La connexion paraît chiffrée, mais n'importe qui sur le réseau peut se faire passer pour le serveur et tout lire.
+      corriger:
+        - "Retire cette option, ou mets-la à true."
+    pattern-either:
+      - pattern: curl_setopt($C, CURLOPT_SSL_VERIFYPEER, false)
+      - pattern: curl_setopt($C, CURLOPT_SSL_VERIFYPEER, 0)
+      - pattern: Http::withoutVerifying()
+      - pattern: $H->withoutVerifying()
+
+  - id: php-tous-les-champs
+    languages: [php]
+    severity: WARNING
+    message: x
+    metadata:
+      gravite: important
+      titre: Tous les champs reçus sont enregistrés sans tri
+      pourquoi: Un visiteur peut ajouter un champ, par exemple is_admin, et changer ses propres droits.
+      corriger:
+        - "Utilise $request->validated() ou $request->only(['nom', 'email'])."
+        - "Vérifie aussi la liste $fillable du modèle."
+    pattern-either:
+      - pattern: $M::create($request->all())
+      - pattern: $M->update($request->all())
+      - pattern: $M->fill($request->all())
+      - pattern: $M::create(request()->all())
+      - pattern: $M->forceFill($request->all())
+
+  - id: php-phpinfo
+    languages: [php]
+    severity: INFO
+    message: x
+    metadata:
+      gravite: mineur
+      titre: La configuration du serveur est affichée
+      pourquoi: phpinfo montre les versions et les réglages, utiles pour préparer une attaque.
+      corriger:
+        - "Retire cet appel."
+    pattern: phpinfo(...)
+
+  - id: blade-sans-protection
+    languages: [regex]
+    severity: INFO
+    message: x
+    paths:
+      include: ["*.blade.php"]
+    metadata:
+      gravite: mineur
+      titre: Une valeur est affichée sans protection dans une vue
+      pourquoi: "{!! … !!} n'applique aucune protection. Si la valeur vient d'un utilisateur, elle peut exécuter du code dans la page."
+      corriger:
+        - "Écris {{ $valeur }}, sauf si tu veux vraiment afficher du HTML que tu as écrit."
+    pattern-regex: '\{!!(?!\s*(?:csrf_|method_field|json_encode|clean|e)\()[^!\n]*\$[^!\n]*!!\}'
